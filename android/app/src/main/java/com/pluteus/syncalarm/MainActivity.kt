@@ -408,6 +408,7 @@ class MainActivity : AppCompatActivity() {
             row.subText.text = t.durationText() + " のタイマー（" + fmt.format(Date(t.endsAtMs)) + " 終了）"
             row.remainText.text = remainText(t.endsAtMs - TimeSync.now(this))
             timerRemainViews[t.id] = row.remainText
+            row.editBtn.setOnClickListener { showTimerDialog(t) }
             row.deleteBtn.setOnClickListener {
                 AlertDialog.Builder(this)
                     .setMessage("このタイマーを削除しますか？")
@@ -422,16 +423,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showTimerDialog() {
+    private fun showTimerDialog(existing: TimerItem? = null) {
         val uid = Repo.uid() ?: return
         val dlg = DialogTimerBinding.inflate(LayoutInflater.from(this))
         dlg.hoursPicker.minValue = 0
         dlg.hoursPicker.maxValue = 99
-        // デフォルトは前回設定した時間（全端末で共有）
-        dlg.hoursPicker.value = Prefs.lastTimerHours(this)
         dlg.minutesPicker.minValue = 0
         dlg.minutesPicker.maxValue = 59
-        dlg.minutesPicker.value = Prefs.lastTimerMinutes(this)
+        if (existing != null) {
+            // 編集時はそのタイマーの設定時間とラベルを引き継ぐ
+            dlg.hoursPicker.value = (existing.durationMs / 3600000).toInt()
+            dlg.minutesPicker.value = (existing.durationMs % 3600000 / 60000).toInt()
+            dlg.labelInput.setText(existing.label)
+        } else {
+            // 追加時のデフォルトは前回設定した時間（全端末で共有）
+            dlg.hoursPicker.value = Prefs.lastTimerHours(this)
+            dlg.minutesPicker.value = Prefs.lastTimerMinutes(this)
+        }
         // スピナーと4桁入力を相互に同期する（アラームの時刻入力と同じ方式）
         var guard = false
         fun syncDigits() {
@@ -464,9 +472,9 @@ class MainActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { }
         })
         AlertDialog.Builder(this)
-            .setTitle("タイマーを追加")
+            .setTitle(if (existing != null) "タイマーを編集" else "タイマーを追加")
             .setView(dlg.root)
-            .setPositiveButton("スタート") { _, _ ->
+            .setPositiveButton(if (existing != null) "保存する" else "スタート") { _, _ ->
                 val h = dlg.hoursPicker.value
                 val m = dlg.minutesPicker.value
                 val total = h * 3600000L + m * 60000L
@@ -478,17 +486,31 @@ class MainActivity : AppCompatActivity() {
                 // 今回の時間を「前回の設定」として覚える（次回のデフォルトになる。全端末で共有）
                 Prefs.setLastTimer(this@MainActivity, h, m)
                 lifecycleScope.launch { Repo.writeLastTimer(uid, h, m) }
-                Repo.timersCol(uid)?.add(
-                    mapOf(
-                        "label" to label,
-                        "hours" to h,
-                        "minutes" to m,
-                        "durationMs" to total,
-                        "endsAtMs" to (TimeSync.now(this) + total),
-                        "createdBy" to Prefs.deviceName(this),
-                        "createdAt" to FieldValue.serverTimestamp()
+                // 編集は「保存した時点から数え直す」：終了予定時刻を張り替える（稼働中・終了後どちらでも編集できる）
+                val endsAt = TimeSync.now(this) + total
+                if (existing != null) {
+                    Repo.timersCol(uid)?.document(existing.id)?.update(
+                        mapOf(
+                            "label" to label,
+                            "hours" to h,
+                            "minutes" to m,
+                            "durationMs" to total,
+                            "endsAtMs" to endsAt
+                        )
                     )
-                )
+                } else {
+                    Repo.timersCol(uid)?.add(
+                        mapOf(
+                            "label" to label,
+                            "hours" to h,
+                            "minutes" to m,
+                            "durationMs" to total,
+                            "endsAtMs" to endsAt,
+                            "createdBy" to Prefs.deviceName(this),
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
             }
             .setNegativeButton("キャンセル", null)
             .show()
@@ -603,7 +625,7 @@ class MainActivity : AppCompatActivity() {
         settingsTrackRefresh = { refreshTrack() }
         dlg.trackBtn.setOnClickListener {
             lifecycleScope.launch {
-                val entries = Bgm.fetchList()
+                val entries = Bgm.fetchList(this@MainActivity)
                 if (entries.isEmpty()) {
                     Toast.makeText(this@MainActivity, "曲リストを取得できませんでした", Toast.LENGTH_LONG).show()
                     return@launch

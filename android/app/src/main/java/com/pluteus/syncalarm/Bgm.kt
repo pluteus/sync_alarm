@@ -36,9 +36,43 @@ object Bgm {
     fun urlFor(name: String): String =
         BASE_URL + Uri.encode(Normalizer.normalize(name, Normalizer.Form.NFC))
 
-    /** 曲リストを取得する。失敗したら空リスト。 */
-    suspend fun fetchList(): List<Entry> = withContext(Dispatchers.IO) {
+    private fun listCacheFile(ctx: Context): File = File(dir(ctx), "list-cache.tsv")
+
+    private fun saveListCache(ctx: Context, entries: List<Entry>) {
         try {
+            listCacheFile(ctx).writeText(
+                entries.joinToString("\n") { it.file + "\t" + it.author },
+                Charsets.UTF_8
+            )
+        } catch (e: Exception) { }
+    }
+
+    private fun loadListCache(ctx: Context): List<Entry> {
+        val f = listCacheFile(ctx)
+        if (!f.exists()) return emptyList()
+        return try {
+            f.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.map { line ->
+                val p = line.split("\t")
+                Entry(p.getOrNull(0)?.trim() ?: "", p.getOrNull(1)?.trim() ?: "")
+            }.filter { it.file.isNotEmpty() }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** 端末内にダウンロード済みの曲ファイル名一覧（キャッシュファイルと一時ファイルを除く）。 */
+    fun downloadedNames(ctx: Context): List<String> =
+        dir(ctx).listFiles()
+            ?.filter { it.isFile && it.length() > 0 && !it.name.endsWith(".tmp") && it.name != "list-cache.tsv" }
+            ?.map { it.name }
+            ?: emptyList()
+
+    /**
+     * 曲リストを取得する。オンライン時は取得して端末内に保存する。
+     * オフライン時は、前回取得したリスト＋ダウンロード済みの曲を返す（ダウンロード済みの曲は選べる）。
+     */
+    suspend fun fetchList(ctx: Context): List<Entry> = withContext(Dispatchers.IO) {
+        val remote = try {
             val conn = URL(LIST_URL).openConnection() as HttpURLConnection
             conn.connectTimeout = 15000
             conn.readTimeout = 15000
@@ -50,6 +84,15 @@ object Bgm {
         } catch (e: Exception) {
             emptyList()
         }
+        if (remote.isNotEmpty()) {
+            saveListCache(ctx, remote)
+            return@withContext remote
+        }
+        val merged = loadListCache(ctx).toMutableList()
+        for (name in downloadedNames(ctx)) {
+            if (merged.none { it.file == name }) merged.add(Entry(name, ""))
+        }
+        merged
     }
 
     /** 曲ファイルを端末内にダウンロードする（既にあれば何もしない）。成功で true。 */
