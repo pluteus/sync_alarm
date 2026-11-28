@@ -310,7 +310,7 @@
 <div class="modal-overlay" id="timerModal">
   <div class="modal-panel" role="dialog" aria-modal="true" aria-label="タイマーを追加">
     <div class="modal-head">
-      <h2>タイマーを追加</h2>
+      <h2 id="timerModalTitle">タイマーを追加</h2>
       <button class="modal-close" id="closeTimerModalBtn" aria-label="閉じる">✕</button>
     </div>
     <div class="row">
@@ -367,7 +367,7 @@
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (id)=>document.getElementById(id);
-const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", holoBg:"syncAlarm.holoBgMode", timerLast:"syncAlarm.timerLast" };
+const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", holoBg:"syncAlarm.holoBgMode", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList" };
 let lastTimerH = 0, lastTimerM = 10; // タイマー追加時のデフォルト（前回設定した時間を全端末で共有）
 try{ const tl = JSON.parse(localStorage.getItem(LS.timerLast) || "null"); if(tl && Number.isFinite(tl.h) && Number.isFinite(tl.m)){ lastTimerH = tl.h; lastTimerM = tl.m; } }catch(_){}
 const DAYNAMES = ["日","月","火","水","木","金","土"];
@@ -388,6 +388,7 @@ let wakeLock = null;
 let audioEnabled = localStorage.getItem(LS.audio) !== "0"; // デフォルトON
 let wakeEnabled = localStorage.getItem(LS.wake) !== "0";   // デフォルトON
 let editingId = null;
+let editingTimerId = null;
 let unsubs = [];
 // 鳴動曲（man_in_the_mirror の BGM リストから選択し、全端末で同期する）
 const BGM_LIST_URL = "https://pluteus.github.io/man_in_the_mirror/bgm.txt";
@@ -489,16 +490,30 @@ function fillTimerSelects(){
 function syncTimerDigits(){
   $("timerDigits").value = pad(Number($("timerHours").value)||0) + pad(Number($("timerMinutes").value)||0);
 }
-function openTimerModal(){
+function openTimerModal(timer){
   fillTimerSelects();
-  // デフォルトは前回設定した時間（全端末で共有）
-  $("timerHours").value = String(lastTimerH);
-  $("timerMinutes").value = String(lastTimerM);
-  $("timerLabel").value = "";
+  if(timer){
+    // 編集：そのタイマーの設定時間とラベルを引き継ぐ（保存すると保存時点から数え直す）
+    editingTimerId = timer.id;
+    $("timerModalTitle").textContent = "タイマーを編集";
+    $("timerSaveBtn").textContent = "保存する";
+    const total = Number(timer.durationMs) || ((Number(timer.hours)||0)*3600000 + (Number(timer.minutes)||0)*60000);
+    $("timerHours").value = String(Math.floor(total/3600000));
+    $("timerMinutes").value = String(Math.floor(total%3600000/60000));
+    $("timerLabel").value = timer.label || "";
+  } else {
+    // 追加：デフォルトは前回設定した時間（全端末で共有）
+    editingTimerId = null;
+    $("timerModalTitle").textContent = "タイマーを追加";
+    $("timerSaveBtn").textContent = "スタート";
+    $("timerHours").value = String(lastTimerH);
+    $("timerMinutes").value = String(lastTimerM);
+    $("timerLabel").value = "";
+  }
   syncTimerDigits();
   $("timerModal").classList.add("show");
 }
-function closeTimerModal(){ $("timerModal").classList.remove("show"); }
+function closeTimerModal(){ editingTimerId = null; $("timerModal").classList.remove("show"); }
 
 /* ---------- Firebase 初期化 ---------- */
 async function initFirebase(cfg){
@@ -587,7 +602,21 @@ async function loadBgmList(){
       const p = l.split(",");
       return { file:(p[0]||"").trim(), author:(p[1]||"").trim() };
     }).filter(e=>e.file);
-  }catch(_){ bgmEntries = []; }
+    // 取得できたリストは端末内に保存しておく（オフライン時の選択肢になる）
+    try{ localStorage.setItem(LS.bgmList, JSON.stringify(bgmEntries)); }catch(_){}
+  }catch(_){
+    // オフライン時は前回取得したリストを使う
+    try{ bgmEntries = JSON.parse(localStorage.getItem(LS.bgmList) || "[]"); }catch(__){ bgmEntries = []; }
+  }
+  // 端末内にダウンロード済みの曲は、リストに無くても選べるようにする
+  try{
+    const c = await caches.open(BGM_CACHE);
+    const keys = await c.keys();
+    for(const req of keys){
+      const name = decodeURIComponent((req.url.split("/").pop() || "").split("?")[0]);
+      if(name && !bgmEntries.some(e=>e.file===name)) bgmEntries.push({ file:name, author:"" });
+    }
+  }catch(_){}
   renderTrackSel();
 }
 function renderTrackSel(){
@@ -984,10 +1013,12 @@ function renderTimers(){
     const dys = document.createElement("div"); dys.className = "days";
     dys.textContent = durationText(t.durationMs) + " のタイマー（" + fmtClock(t.endsAtMs||now).slice(0,5) + " 終了）";
     meta.append(lab, dys);
+    const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = "編集";
+    edit.addEventListener("click", ()=> openTimerModal(t));
     const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = "削除";
     del.addEventListener("click", async ()=>{ if(!confirm("このタイマーを削除しますか？")) return;
       const { fsM, db } = fb; await fsM.deleteDoc(fsM.doc(db,"users",user.uid,"timers",t.id)); });
-    row.append(tm, meta, del);
+    row.append(tm, meta, edit, del);
     el.appendChild(row);
   }
 }
@@ -1049,7 +1080,7 @@ $("timerDigits").addEventListener("input", ()=>{
     if(m <= 59){ $("timerHours").value = String(h); $("timerMinutes").value = String(m); }
   }
 });
-$("openTimerBtn").addEventListener("click", openTimerModal);
+$("openTimerBtn").addEventListener("click", ()=> openTimerModal(null));
 $("closeTimerModalBtn").addEventListener("click", closeTimerModal);
 $("timerCancelBtn").addEventListener("click", closeTimerModal);
 $("timerModal").addEventListener("click", (e)=>{ if(e.target === $("timerModal")) closeTimerModal(); });
@@ -1059,8 +1090,13 @@ $("timerSaveBtn").addEventListener("click", async ()=>{
   const total = h*3600000 + m*60000;
   if(total <= 0){ alert("時間と分を入れてください"); return; }
   const label = $("timerLabel").value.trim();
-  const { fsM } = fb; const r = refs();
-  await fsM.addDoc(r.timersCol, { label, hours:h, minutes:m, durationMs: total, endsAtMs: nowSrv()+total, createdBy: deviceName||"端末", createdAt: fsM.serverTimestamp() });
+  const { fsM, db } = fb; const r = refs();
+  if(editingTimerId){
+    // 編集は「保存した時点から数え直す」：終了予定時刻を張り替える（稼働中・終了後どちらでも編集できる）
+    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { label, hours:h, minutes:m, durationMs: total, endsAtMs: nowSrv()+total });
+  } else {
+    await fsM.addDoc(r.timersCol, { label, hours:h, minutes:m, durationMs: total, endsAtMs: nowSrv()+total, createdBy: deviceName||"端末", createdAt: fsM.serverTimestamp() });
+  }
   // 今回の時間を「前回の設定」として覚える（次回のデフォルトになる。全端末で共有）
   lastTimerH = h; lastTimerM = m;
   localStorage.setItem(LS.timerLast, JSON.stringify({ h, m }));
