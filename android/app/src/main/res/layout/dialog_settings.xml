@@ -67,6 +67,28 @@
             android:textSize="12sp" />
 
         <Button
+            android:id="@+id/localFileBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="📁 端末内の音楽ファイルを指定" />
+
+        <TextView
+            android:id="@+id/p2pStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="端末内の曲を指定すると、その曲が鳴動曲に選ばれ、他の端末へはP2P通信で送られます。送る側の端末でアプリを開いている必要があります。"
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
+
+        <Button
             android:id="@+id/ntpBtn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

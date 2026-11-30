@@ -40,8 +40,10 @@ import com.pluteus.syncalarm.databinding.DialogSettingsBinding
 import com.pluteus.syncalarm.databinding.DialogTimerBinding
 import com.pluteus.syncalarm.databinding.ItemAlarmBinding
 import com.pluteus.syncalarm.databinding.ItemTimerBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -59,6 +61,34 @@ class MainActivity : AppCompatActivity() {
     private var settingsSoundRefresh: (() -> Unit)? = null
     private var settingsTrackRefresh: (() -> Unit)? = null
     private var settingsTimeRefresh: (() -> Unit)? = null
+    private var settingsP2pStatus: ((String) -> Unit)? = null
+
+    // 端末内の音楽ファイルを選ぶランチャー（選んだ曲はP2P同期の提供元になる）
+    private val pickBgmFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onLocalBgmPicked(uri)
+    }
+
+    private fun onLocalBgmPicked(uri: Uri) {
+        lifecycleScope.launch {
+            val bare = withContext(Dispatchers.IO) { P2p.registerLocalFile(this@MainActivity, uri) }
+            if (bare == null) {
+                Toast.makeText(this@MainActivity, "ファイルを取り込めませんでした", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val sel = "local:$bare"
+            Prefs.setTrackName(this@MainActivity, sel)
+            val u = Repo.uid()
+            if (u != null) {
+                lifecycleScope.launch { Repo.writeTrackName(u, sel, Prefs.deviceName(this@MainActivity)) }
+            }
+            settingsTrackRefresh?.invoke()
+            Toast.makeText(
+                this@MainActivity,
+                "「$bare」を鳴動曲に設定しました。他の端末へはP2Pで送られます",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
     private var lastSyncRequestedAt: Long? = null
     private var stateMap: Map<String, Any?>? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -181,6 +211,10 @@ class MainActivity : AppCompatActivity() {
     private fun startMainListeners() {
         val uid = Repo.uid() ?: return
         val col = Repo.alarmsCol(uid) ?: return
+        // 端末内ファイルのP2P同期を開始（送信リクエスト監視＋受信待機）
+        P2p.start(this)
+        P2p.onStatus = { msg -> settingsP2pStatus?.invoke(msg) }
+        P2p.onTrackReceived = { settingsTrackRefresh?.invoke() }
         alarmsReg?.remove()
         alarmsReg = col.addSnapshotListener { snap, _ ->
             if (snap == null) return@addSnapshotListener
@@ -219,9 +253,13 @@ class MainActivity : AppCompatActivity() {
             if (t != null && t != Prefs.trackName(this)) {
                 Prefs.setTrackName(this, t)
                 settingsTrackRefresh?.invoke()
-                // 指定された曲はこの端末にもダウンロードしておく
+                // 指定された曲はこの端末にも用意しておく（サーバー曲はダウンロード、端末内ファイルはP2P受信を依頼）
                 if (t.isNotEmpty()) {
-                    lifecycleScope.launch { Bgm.ensureDownloaded(this@MainActivity, t) }
+                    if (Bgm.isLocal(t)) {
+                        if (!Bgm.exists(this, t)) P2p.requestFile(this, t)
+                    } else {
+                        lifecycleScope.launch { Bgm.ensureDownloaded(this@MainActivity, t) }
+                    }
                 }
             }
             val srv = snap.getString("timeServer")
@@ -614,39 +652,55 @@ class MainActivity : AppCompatActivity() {
         }
         fun refreshTrack() {
             val t = Prefs.trackName(this)
-            dlg.trackBtn.text = if (t.isEmpty()) "🎵 曲：なし（ビープ音）" else "🎵 曲：" + t.removeSuffix(".mp3")
+            dlg.trackBtn.text = when {
+                t.isEmpty() -> "🎵 曲：なし（ビープ音）"
+                Bgm.isLocal(t) -> "🎵 曲：📁 " + Bgm.bare(t).removeSuffix(".mp3") + "（端末内ファイル）"
+                else -> "🎵 曲：" + t.removeSuffix(".mp3")
+            }
             dlg.trackHint.text = when {
                 t.isEmpty() -> "曲を指定すると各端末にダウンロードされ、鳴動時に再生されます。見つからない場合はビープ音になります。"
+                Bgm.isLocal(t) && Bgm.exists(this, t) -> "「${Bgm.bare(t)}」はこの端末に保存済みです（端末内ファイル）。"
+                Bgm.isLocal(t) -> "「${Bgm.bare(t)}」を他の端末からP2P受信を待っています…（指定した端末でアプリを開いてください）"
                 Bgm.exists(this, t) -> "「$t」はこの端末にダウンロード済みです。"
                 else -> "「$t」はまだこの端末にありません。鳴動時はビープ音になります（アプリを開いた時／定期同期で自動ダウンロードします）。"
             }
         }
         refreshTrack()
         settingsTrackRefresh = { refreshTrack() }
+        dlg.localFileBtn.setOnClickListener { pickBgmFile.launch(arrayOf("audio/*")) }
+        settingsP2pStatus = { msg -> dlg.p2pStatus.text = msg }
         dlg.trackBtn.setOnClickListener {
             lifecycleScope.launch {
                 val entries = Bgm.fetchList(this@MainActivity)
-                if (entries.isEmpty()) {
+                val locals = Prefs.localFiles(this@MainActivity).sorted()
+                if (entries.isEmpty() && locals.isEmpty()) {
                     Toast.makeText(this@MainActivity, "曲リストを取得できませんでした", Toast.LENGTH_LONG).show()
                     return@launch
                 }
-                val labels = (listOf("なし（ビープ音）") + entries.map { e ->
-                    e.file.removeSuffix(".mp3") + if (e.author.isNotEmpty()) "（${e.author}）" else ""
-                }).toTypedArray()
+                // 選択肢は（値，ラベル）。端末内ファイルは "local:名前" が値になる
+                val options = mutableListOf<Pair<String, String>>()
+                options.add("" to "なし（ビープ音）")
+                for (e in entries) {
+                    options.add(e.file to (e.file.removeSuffix(".mp3") + if (e.author.isNotEmpty()) "（${e.author}）" else ""))
+                }
+                for (nm in locals) {
+                    options.add("local:$nm" to ("📁 " + nm.removeSuffix(".mp3") + "（端末内ファイル）"))
+                }
+                val labels = options.map { it.second }.toTypedArray()
                 val cur = Prefs.trackName(this@MainActivity)
-                val checked = if (cur.isEmpty()) 0 else entries.indexOfFirst { it.file == cur } + 1
+                val checked = options.indexOfFirst { it.first == cur }.coerceAtLeast(0)
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("🎵 鳴動曲を選ぶ")
                     .setSingleChoiceItems(labels, checked) { d, which ->
-                        val name = if (which == 0) "" else entries[which - 1].file
+                        val name = options[which].first
                         Prefs.setTrackName(this@MainActivity, name)
                         refreshTrack()
-                        // 全端末へ同期する（各端末は受け取った時点で曲をダウンロードする）
+                        // 全端末へ同期する（各端末は受け取った時点で曲を用意する）
                         val u = Repo.uid()
                         if (u != null) {
                             lifecycleScope.launch { Repo.writeTrackName(u, name, Prefs.deviceName(this@MainActivity)) }
                         }
-                        if (name.isNotEmpty()) {
+                        if (name.isNotEmpty() && !Bgm.isLocal(name)) {
                             lifecycleScope.launch {
                                 val ok = Bgm.ensureDownloaded(this@MainActivity, name)
                                 Toast.makeText(

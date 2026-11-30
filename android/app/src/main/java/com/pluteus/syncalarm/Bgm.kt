@@ -25,7 +25,12 @@ object Bgm {
 
     fun dir(ctx: Context): File = File(ctx.filesDir, "bgm").apply { mkdirs() }
 
-    fun file(ctx: Context, name: String): File = File(dir(ctx), File(name).name)
+    /** 端末内ファイル（P2P同期）の選択値は "local:ファイル名"。実ファイルは裸の名前で保存する。 */
+    fun isLocal(name: String): Boolean = name.startsWith("local:")
+
+    fun bare(name: String): String = if (isLocal(name)) name.substring(6) else name
+
+    fun file(ctx: Context, name: String): File = File(dir(ctx), File(bare(name)).name)
 
     fun exists(ctx: Context, name: String): Boolean {
         if (name.isEmpty()) return false
@@ -99,6 +104,8 @@ object Bgm {
     suspend fun ensureDownloaded(ctx: Context, name: String): Boolean = withContext(Dispatchers.IO) {
         if (name.isEmpty()) return@withContext false
         if (exists(ctx, name)) return@withContext true
+        // 端末内ファイルはサーバーに無いのでダウンロードしない（P2P同期で届く）
+        if (isLocal(name)) return@withContext false
         val tmp = File(dir(ctx), File(name).name + ".tmp")
         try {
             val conn = URL(urlFor(name)).openConnection() as HttpURLConnection

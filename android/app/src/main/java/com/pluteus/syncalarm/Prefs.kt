@@ -11,6 +11,7 @@ object Prefs {
     private const val KEY_SOUND = "soundEnabled"
     private const val KEY_TRACK = "trackName"
     private const val KEY_TIME_SERVER = "timeServer"
+    private const val KEY_LOCAL_FILES = "localBgmFiles"
     private const val KEY_TIMER_H = "lastTimerHours"
     private const val KEY_TIMER_M = "lastTimerMinutes"
     private const val KEY_TIME_OFFSET = "timeOffsetMs"
@@ -47,6 +48,16 @@ object Prefs {
 
     fun setTrackName(ctx: Context, name: String) {
         sp(ctx).edit().putString(KEY_TRACK, name).apply()
+    }
+
+    /** この端末が持っている端末内ファイル（P2P同期対象）の裸ファイル名一覧。 */
+    fun localFiles(ctx: Context): Set<String> =
+        sp(ctx).getStringSet(KEY_LOCAL_FILES, emptySet()) ?: emptySet()
+
+    fun addLocalFile(ctx: Context, bareName: String) {
+        val next = localFiles(ctx).toMutableSet()
+        next.add(bareName)
+        sp(ctx).edit().putStringSet(KEY_LOCAL_FILES, next).apply()
     }
 
     /** 時刻サーバー（全端末で同期する設定の端末側キャッシュ）。 */
