@@ -734,6 +734,8 @@ let memoCaretPos = memoStr.length;
 let memoDirty = false;      // 未送信のローカル変更があるか
 let memoLastSent = memoStr; // 最後に送受信した内容（エコー判定用）
 let memoWriteTimer = 0;
+let memoLastSentCaret = memoCaretPos; // 最後に送受信したキャレット位置
+let memoCaretTimer = 0;
 function memoSetSyncState(t){ const el = $("memoSyncState"); if(el) el.textContent = t || ""; }
 function memoSaveLocal(){ try{ localStorage.setItem(LS.memo, memoStr); }catch(_){} }
 function memoScheduleWrite(){
@@ -746,22 +748,46 @@ async function memoFlushWrite(){
   memoWriteTimer = 0;
   if(!fb || !user){ memoDirty = false; return; }
   const text = memoStr;
+  const caretAtWrite = memoCaretPos;
   try{
     const { fsM } = fb; const r = refs();
-    await fsM.setDoc(r.memoDoc, { text: text, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
+    await fsM.setDoc(r.memoDoc, { text: text, caret: caretAtWrite, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
     memoLastSent = text;
+    memoLastSentCaret = caretAtWrite;
     if(memoStr === text) memoDirty = false;
     memoSetSyncState("同期済み");
   }catch(_){ memoSetSyncState("同期できませんでした"); }
 }
-function memoApplyRemote(text){
+function memoApplyRemote(text, caret){
   memoStr = text;
   memoLastSent = text;
   memoDirty = false;
-  memoCaretPos = Math.min(memoCaretPos, memoStr.length);
+  if(typeof caret === "number"){
+    memoCaretPos = Math.max(0, Math.min(caret, memoStr.length));
+    memoLastSentCaret = memoCaretPos;
+  } else {
+    memoCaretPos = Math.min(memoCaretPos, memoStr.length);
+  }
   memoSaveLocal();
   memoRenderViews();
   memoSetSyncState("同期済み");
+}
+/* キャレット位置だけを移動して同期する（タップやカーソル移動用） */
+function memoSetCaret(pos){
+  memoCaretPos = Math.max(0, Math.min(pos, memoStr.length));
+  memoRenderViews();
+  if(memoCaretPos === memoLastSentCaret) return;
+  if(memoCaretTimer) clearTimeout(memoCaretTimer);
+  memoCaretTimer = setTimeout(async ()=>{
+    memoCaretTimer = 0;
+    if(!fb || !user) return;
+    try{
+      const { fsM } = fb; const r = refs();
+      const c = memoCaretPos;
+      await fsM.setDoc(r.memoDoc, { caret: c, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
+      memoLastSentCaret = c;
+    }catch(_){}
+  }, 250);
 }
 function memoSetLocal(newText, newCaret){
   memoStr = newText;
@@ -776,6 +802,9 @@ function memoRenderViews(){
     const pos = (document.activeElement === ta) ? (ta.selectionStart || 0) : memoCaretPos;
     ta.value = memoStr;
     try{ ta.setSelectionRange(Math.min(pos, memoStr.length), Math.min(pos, memoStr.length)); }catch(_){}
+  }
+  if($("memoOverlay").classList.contains("show") && ta.value === memoStr && ta.selectionStart !== memoCaretPos){
+    try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
   }
   if($("kbdOverlay").classList.contains("show")){
     renderKbdLine();
@@ -803,7 +832,7 @@ $("memoText").addEventListener("input", (e)=>{
   memoSetLocal(e.target.value, e.target.selectionStart || 0);
 });
 ["click", "keyup", "touchend"].forEach((ev)=>{
-  $("memoText").addEventListener(ev, ()=>{ memoCaretPos = $("memoText").selectionStart || 0; });
+  $("memoText").addEventListener(ev, ()=>{ memoSetCaret($("memoText").selectionStart || 0); });
 });
 (function(){
   const ta = $("memoText");
@@ -882,8 +911,8 @@ function kbdBackspace(){
 function kbdAction(act){
   if(act === "enter") kbdInsert("\n");
   else if(act === "space") kbdInsert(" ");
-  else if(act === "left"){ memoCaretPos = Math.max(0, memoCaretPos - 1); renderKbdLine(); }
-  else if(act === "right"){ memoCaretPos = Math.min(memoStr.length, memoCaretPos + 1); renderKbdLine(); }
+  else if(act === "left"){ memoSetCaret(memoCaretPos - 1); }
+  else if(act === "right"){ memoSetCaret(memoCaretPos + 1); }
   else if(act === "shift"){
     // 1回押し=次の1文字だけ、ダブルタップ=CAPS（もう1回押しで解除）
     const now = Date.now();
@@ -988,8 +1017,28 @@ $("kbdOsInput").addEventListener("keydown", (e)=>{
   $("kbdOsInput").addEventListener(ev, ()=>{
     const inp = $("kbdOsInput");
     const r = kbdLineRange();
-    memoCaretPos = r.start + (inp.selectionStart || 0);
+    memoSetCaret(r.start + (inp.selectionStart || 0));
   });
+});
+/* 1行表示をタップしたら、その文字間にキャレットを移動する */
+let kbdMeasureCtx = null;
+$("kbdLine").addEventListener("click", (e)=>{
+  const el = $("kbdLine");
+  const r = kbdLineRange();
+  const line = memoStr.slice(r.start, r.end);
+  if(!line){ memoSetCaret(r.start); return; }
+  const cs = getComputedStyle(el);
+  if(!kbdMeasureCtx) kbdMeasureCtx = document.createElement("canvas").getContext("2d");
+  kbdMeasureCtx.font = cs.fontSize + " " + cs.fontFamily;
+  const padLeft = parseFloat(cs.paddingLeft) || 0;
+  const x = e.clientX - el.getBoundingClientRect().left - padLeft + el.scrollLeft;
+  let acc = 0, gap = line.length;
+  for(let i = 0; i < line.length; i++){
+    const w = kbdMeasureCtx.measureText(line[i]).width;
+    if(x < acc + w / 2){ gap = i; break; }
+    acc += w;
+  }
+  memoSetCaret(r.start + gap);
 });
 
 /* ---------- 端末内ファイルのP2P同期（VRMモデル・鳴動曲） ----------
@@ -1508,15 +1557,25 @@ async function onSignedIn(){
     holoState = snap.exists()? snap.data() : null;
     handleHoloState();
   }));
-  // 共有メモ（本文の同期。開閉は端末ごと）
+  // 共有メモ（本文とキャレット位置の同期。開閉は端末ごと）
   unsubs.push(fsM.onSnapshot(r.memoDoc, (snap)=>{
     if(!snap.exists()) return;
     const d = snap.data();
-    if(!d || typeof d.text !== "string") return;
-    if(d.updatedBy === deviceId) return; // 自分の書き込みのエコー
-    if(d.text === memoLastSent) return;
-    if(memoDirty) return; // 自分が編集中なら自分の内容を優先する（書き込み完了後に相手側が取り込む）
-    memoApplyRemote(d.text);
+    if(!d) return;
+    const remoteCaret = (typeof d.caret === "number") ? d.caret : null;
+    if(d.updatedBy === deviceId){ // 自分の書き込みのエコー
+      if(remoteCaret !== null) memoLastSentCaret = remoteCaret;
+      return;
+    }
+    if(typeof d.text === "string" && d.text !== memoLastSent){
+      if(memoDirty) return; // 自分が編集中なら自分の内容を優先する（書き込み完了後に相手側が取り込む）
+      memoApplyRemote(d.text, remoteCaret);
+    } else if(remoteCaret !== null && remoteCaret !== memoCaretPos && !memoDirty){
+      // キャレット位置だけの同期（タップした行・位置が他の端末にも伝わる）
+      memoCaretPos = Math.max(0, Math.min(remoteCaret, memoStr.length));
+      memoLastSentCaret = memoCaretPos;
+      memoRenderViews();
+    }
   }));
   p2pStartWatchers(); // 端末内ファイルのP2P同期（送信リクエスト監視＋受信待機）
   setInterval(schedulerTick, 250);
