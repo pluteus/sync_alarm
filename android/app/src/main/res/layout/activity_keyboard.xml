@@ -57,6 +57,60 @@
             android:textSize="20sp" />
     </HorizontalScrollView>
 
+    <EditText
+        android:id="@+id/kbdOsInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/card_bg"
+        android:gravity="center_vertical"
+        android:hint="ここに入力（OSキーボード）"
+        android:imeOptions="actionNext"
+        android:inputType="text"
+        android:maxLines="1"
+        android:minHeight="56dp"
+        android:padding="12dp"
+        android:textColor="@color/text"
+        android:textColorHint="@color/muted"
+        android:textSize="20sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/tabOs"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:minWidth="0dp"
+            android:text="OSキーボード"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/tabAbc"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:minWidth="0dp"
+            android:text="ABC"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/tabNum"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minWidth="0dp"
+            android:text="123"
+            android:textSize="14sp" />
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/kbdBoard"
         android:layout_width="match_parent"

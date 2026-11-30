@@ -1,13 +1,20 @@
 package com.pluteus.syncalarm
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.text.Editable
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
@@ -15,14 +22,18 @@ import androidx.core.content.ContextCompat
 import com.pluteus.syncalarm.databinding.ActivityKeyboardBinding
 
 /**
- * 全画面キーボード画面（この端末だけで開閉する）。
- * 上の1行が入力中の行で、下は独自キー配列のキーボード。
- * 入力した文字は MemoStore 経由で全端末の共有メモに反映される。OSキーボードは使わない。
+ * 共有キーボード画面（この端末だけで開閉する）。
+ * 標準はOSキーボードモード：上の1行が入力エリアで、OS標準キーボードをできるだけ大きく表示する。
+ * タブで独自キー配列（ABC／123）にも切り替えられる（50音モードは廃止）。
+ * Shiftキーは1回押しで次の1文字だけ大文字、ダブルタップでCAPSロック。
+ * 入力した文字は MemoStore 経由で全端末の共有メモに反映される。
  */
 class KeyboardActivity : AppCompatActivity() {
     private lateinit var binding: ActivityKeyboardBinding
-    private var mode = "kana" // kana | abc | num
-    private var shift = false
+    private var mode = "os" // os | abc | num
+    private var shiftMode = 0 // 0=オフ / 1=次の1文字だけ / 2=CAPS
+    private var lastShiftTap = 0L
+    private var applyingOs = false
     private val blinkHandler = Handler(Looper.getMainLooper())
     private var caretVisible = true
     private val blinkRunnable = object : Runnable {
@@ -30,25 +41,6 @@ class KeyboardActivity : AppCompatActivity() {
             caretVisible = !caretVisible
             renderLine()
             blinkHandler.postDelayed(this, 530)
-        }
-    }
-
-    companion object {
-        val KANA_ROWS = listOf(
-            "あいうえお", "かきくけこ", "さしすせそ", "たちつてと", "なにぬねの",
-            "はひふへほ", "まみむめも", "やゆよ、。", "らりるれろ", "わをんー・"
-        )
-        val DAKU_NEXT: Map<Char, Char> = buildMap {
-            listOf(
-                "かが", "きぎ", "くぐ", "けげ", "こご",
-                "さざ", "しじ", "すず", "せぜ", "そぞ",
-                "ただ", "ちぢ", "つづっ", "てで", "とど",
-                "はばぱ", "ひびぴ", "ふぶぷ", "へべぺ", "ほぼぽ",
-                "あぁ", "いぃ", "うぅ", "えぇ", "おぉ",
-                "やゃ", "ゆゅ", "よょ", "わゎ"
-            ).forEach { cyc ->
-                cyc.forEachIndexed { i, ch -> put(ch, cyc[(i + 1) % cyc.length]) }
-            }
         }
     }
 
@@ -60,16 +52,49 @@ class KeyboardActivity : AppCompatActivity() {
         setContentView(binding.root)
         MemoStore.start(this)
         binding.kbdCloseBtn.setOnClickListener { finish() }
-        buildBoard()
+        binding.tabOs.setOnClickListener { setMode("os") }
+        binding.tabAbc.setOnClickListener { setMode("abc") }
+        binding.tabNum.setOnClickListener { setMode("num") }
+
+        // OSキーボードでの入力を共有メモの「現在の行」へ反映する
+        binding.kbdOsInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (applyingOs) return
+                val r = lineRange()
+                val newLine = s?.toString() ?: ""
+                val sel = binding.kbdOsInput.selectionStart.coerceAtLeast(0)
+                MemoStore.setLocal(
+                    this@KeyboardActivity,
+                    MemoStore.text.substring(0, r.first) + newLine + MemoStore.text.substring(r.second),
+                    r.first + sel
+                )
+            }
+        })
+        binding.kbdOsInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
+                insert("\n")
+                syncOsInput()
+                true
+            } else {
+                false
+            }
+        }
+        applyMode(focusOs = false)
     }
 
     override fun onResume() {
         super.onResume()
-        MemoStore.onRemoteUpdate = { renderLine() }
+        MemoStore.onRemoteUpdate = {
+            renderLine()
+            if (mode == "os" && !binding.kbdOsInput.hasFocus()) syncOsInput()
+        }
         caretVisible = true
         renderLine()
         blinkHandler.removeCallbacks(blinkRunnable)
         blinkHandler.postDelayed(blinkRunnable, 530)
+        applyMode(focusOs = mode == "os") // 開いたらすぐOSキーボードを出す
     }
 
     override fun onPause() {
@@ -79,14 +104,69 @@ class KeyboardActivity : AppCompatActivity() {
         MemoStore.flushNow(this)
     }
 
-    private fun renderLine() {
+    private fun lineRange(): Pair<Int, Int> {
         val text = MemoStore.text
         val caret = MemoStore.caret.coerceIn(0, text.length)
         val start = if (caret <= 0) 0 else text.lastIndexOf('\n', caret - 1) + 1
         var end = text.indexOf('\n', caret)
         if (end < 0) end = text.length
-        val before = text.substring(start, caret)
-        val after = text.substring(caret, end)
+        return start to end
+    }
+
+    private fun setMode(m: String) {
+        mode = m
+        if (m != "os") buildBoard()
+        applyMode(focusOs = m == "os")
+    }
+
+    private fun applyMode(focusOs: Boolean) {
+        val isOs = mode == "os"
+        binding.kbdLineScroll.visibility = if (isOs) View.GONE else View.VISIBLE
+        binding.kbdOsInput.visibility = if (isOs) View.VISIBLE else View.GONE
+        binding.kbdBoard.visibility = if (isOs) View.GONE else View.VISIBLE
+        styleTabs()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (isOs) {
+            syncOsInput()
+            if (focusOs) {
+                binding.kbdOsInput.requestFocus()
+                binding.kbdOsInput.post {
+                    imm.showSoftInput(binding.kbdOsInput, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        } else {
+            imm.hideSoftInputFromWindow(binding.kbdOsInput.windowToken, 0)
+            binding.kbdOsInput.clearFocus()
+        }
+    }
+
+    private fun styleTabs() {
+        val tabs = listOf(binding.tabOs to "os", binding.tabAbc to "abc", binding.tabNum to "num")
+        for ((b, m) in tabs) {
+            val active = mode == m
+            b.backgroundTintList = ContextCompat.getColorStateList(this, if (active) R.color.accent else R.color.panel2)
+            b.setTextColor(ContextCompat.getColor(this, if (active) R.color.bg else R.color.text))
+        }
+    }
+
+    private fun syncOsInput() {
+        val edit = binding.kbdOsInput
+        val r = lineRange()
+        val line = MemoStore.text.substring(r.first, r.second)
+        applyingOs = true
+        if (edit.text.toString() != line) edit.setText(line)
+        val off = (MemoStore.caret - r.first).coerceIn(0, line.length)
+        try { edit.setSelection(off) } catch (e: Exception) { /* 範囲外は無視 */ }
+        applyingOs = false
+    }
+
+    private fun renderLine() {
+        if (mode == "os") return // OSモードでは1行表示は入力欄そのもの
+        val text = MemoStore.text
+        val caret = MemoStore.caret.coerceIn(0, text.length)
+        val r = lineRange()
+        val before = text.substring(r.first, caret)
+        val after = text.substring(caret, r.second)
         val sp = SpannableString(before + "▏" + after)
         val color = if (caretVisible) ContextCompat.getColor(this, R.color.accent) else Color.TRANSPARENT
         sp.setSpan(ForegroundColorSpan(color), before.length, before.length + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -102,7 +182,7 @@ class KeyboardActivity : AppCompatActivity() {
         val t = MemoStore.text
         val c = MemoStore.caret.coerceIn(0, t.length)
         MemoStore.setLocal(this, t.substring(0, c) + s + t.substring(c), c + s.length)
-        if (shift) { shift = false; buildBoard() }
+        if (shiftMode == 1) { shiftMode = 0; buildBoard() }
         renderLine()
     }
 
@@ -114,26 +194,26 @@ class KeyboardActivity : AppCompatActivity() {
         renderLine()
     }
 
-    private fun transform() {
-        val t = MemoStore.text
-        val c = MemoStore.caret.coerceIn(0, t.length)
-        if (c <= 0) return
-        val nx = DAKU_NEXT[t[c - 1]] ?: return
-        MemoStore.setLocal(this, t.substring(0, c - 1) + nx + t.substring(c), c)
-        renderLine()
-    }
-
     private fun onAction(act: String) {
         when {
             act == "enter" -> insert("\n")
             act == "space" -> insert(" ")
             act == "left" -> { MemoStore.caret = (MemoStore.caret - 1).coerceAtLeast(0); renderLine() }
             act == "right" -> { MemoStore.caret = (MemoStore.caret + 1).coerceAtMost(MemoStore.text.length); renderLine() }
-            act == "daku" -> transform()
-            act == "shift" -> { shift = !shift; buildBoard() }
-            act == "mode:kana" -> { mode = "kana"; buildBoard() }
-            act == "mode:abc" -> { mode = "abc"; buildBoard() }
-            act == "mode:num" -> { mode = "num"; buildBoard() }
+            act == "shift" -> {
+                // 1回押し=次の1文字だけ、ダブルタップ=CAPS（もう1回押しで解除）
+                val now = SystemClock.uptimeMillis()
+                shiftMode = when {
+                    shiftMode == 2 -> 0
+                    shiftMode == 1 && now - lastShiftTap < 350 -> 2
+                    else -> 1
+                }
+                lastShiftTap = now
+                buildBoard()
+            }
+            act == "mode:os" -> setMode("os")
+            act == "mode:abc" -> setMode("abc")
+            act == "mode:num" -> setMode("num")
             act.startsWith("ch:") -> insert(act.substring(3))
         }
     }
@@ -193,38 +273,27 @@ class KeyboardActivity : AppCompatActivity() {
     private fun buildBoard() {
         binding.kbdBoard.removeAllViews()
         val chAbc = { c: Char ->
-            val out = if (shift) c.uppercaseChar() else c
+            val out = if (shiftMode > 0) c.uppercaseChar() else c
             KeySpec(out.toString(), "ch:$out")
         }
         val chPlain = { c: Char -> KeySpec(c.toString(), "ch:$c") }
         when (mode) {
-            "kana" -> {
-                for (r in KANA_ROWS) addRow(r.map { KeySpec(it.toString(), "ch:$it") })
-                addRow(listOf(
-                    KeySpec("ABC", "mode:abc"), KeySpec("123", "mode:num"),
-                    KeySpec("゛小", "daku"), KeySpec("⌫", "back", 1.7f)
-                ))
-                addRow(listOf(
-                    KeySpec("◀", "left"), KeySpec("スペース", "space", 4f),
-                    KeySpec("▶", "right"), KeySpec("改行", "enter", 1.7f)
-                ))
-            }
             "abc" -> {
                 addRow("qwertyuiop".map(chAbc))
                 addRow("asdfghjkl".map(chAbc))
-                addRow(listOf(KeySpec("⇧", "shift", 1.7f, shift)) + "zxcvbnm".map(chAbc) + listOf(KeySpec("⌫", "back", 1.7f)))
+                addRow(listOf(KeySpec(if (shiftMode == 2) "⇧⇧" else "⇧", "shift", 1.7f, shiftMode > 0)) + "zxcvbnm".map(chAbc) + listOf(KeySpec("⌫", "back", 1.7f)))
                 addRow(listOf(
-                    KeySpec("あ", "mode:kana"), KeySpec("123", "mode:num"),
+                    KeySpec("OS", "mode:os"), KeySpec("123", "mode:num"),
                     KeySpec("◀", "left"), KeySpec("スペース", "space", 4f),
                     KeySpec("▶", "right"), KeySpec("改行", "enter", 1.7f)
                 ))
             }
-            else -> {
+            "num" -> {
                 addRow("1234567890".map(chPlain))
                 addRow("-/:;()¥&@\"".map(chPlain))
                 addRow("。、・？！〜％＃＊".map(chPlain) + listOf(KeySpec("⌫", "back", 1.7f)))
                 addRow(listOf(
-                    KeySpec("あ", "mode:kana"), KeySpec("ABC", "mode:abc"),
+                    KeySpec("OS", "mode:os"), KeySpec("ABC", "mode:abc"),
                     KeySpec("◀", "left"), KeySpec("スペース", "space", 4f),
                     KeySpec("▶", "right"), KeySpec("改行", "enter", 1.7f)
                 ))
