@@ -410,7 +410,7 @@ object P2p {
                         override fun onSetSuccess() {
                             callDoc.set(
                                 mapOf(
-                                    "offer" to mapOf("type" to "offer", "sdp" to desc.sdp),
+                                    "offer" to mapOf("type" to "offer", "sdp" to desc.description),
                                     "answer" to null,
                                     "session" to session,
                                     "from" to myId,
@@ -476,7 +476,7 @@ object P2p {
                         pc.setLocalDescription(object : SimpleSdpObserver() {
                             override fun onSetSuccess() {
                                 callDoc.set(
-                                    mapOf("answer" to mapOf("type" to "answer", "sdp" to desc.sdp)),
+                                    mapOf("answer" to mapOf("type" to "answer", "sdp" to desc.description)),
                                     SetOptions.merge()
                                 )
                             }
