@@ -70,6 +70,25 @@
   .header-row .titles{flex:1;min-width:0}
   #settingsBtn{flex:none;width:44px;height:44px;padding:0;font-size:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
   #holoBtn{flex:none;width:44px;height:44px;padding:0;font-size:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  #memoBtn,#kbdBtn{flex:none;width:44px;height:44px;padding:0;font-size:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  /* 共有メモ・全画面キーボード（開閉は端末ごと） */
+  #memoOverlay,#kbdOverlay{position:fixed;inset:0;background:var(--bg);z-index:55;display:none;flex-direction:column}
+  #memoOverlay.show,#kbdOverlay.show{display:flex}
+  .ovl-head{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+  .ovl-head .ttl{font-weight:700;font-size:16px}
+  .ovl-head .sub{flex:1}
+  .ovl-close{flex:none;width:46px;height:46px;padding:0;border-radius:50%;font-size:19px}
+  #memoText{flex:1;margin:0 12px calc(12px + env(safe-area-inset-bottom));background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:18px;line-height:1.7;resize:none;font-family:inherit}
+  #kbdLine{margin:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:20px;white-space:pre;overflow:hidden;min-height:30px;line-height:1.4}
+  #kbdLine .caret{display:inline-block;width:2px;height:1.15em;background:var(--accent);vertical-align:text-bottom;animation:kblink 1s steps(1) infinite}
+  @keyframes kblink{50%{opacity:0}}
+  #kbdBoard{flex:1;display:flex;flex-direction:column;gap:6px;padding:10px 8px calc(10px + env(safe-area-inset-bottom))}
+  .kbd-row{flex:1;display:flex;gap:6px}
+  .kbd-key{flex:1;display:flex;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);font-size:21px;padding:0;min-width:0;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+  .kbd-key:active{background:var(--accent);color:#141414}
+  .kbd-key.wide{flex:1.7}
+  .kbd-key.space{flex:4}
+  .kbd-key.on{background:var(--accent);color:#141414}
   #helpBtn{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--line);color:var(--text);font-size:20px;font-weight:700;text-decoration:none}
   /* 設定タブ */
   .tabs{display:flex;gap:8px;margin:8px 0 2px}
@@ -119,6 +138,8 @@
     <div class="sub">複数端末で一斉に鳴って、1台で止めると全部止まる起床アラーム（Firebase版）</div>
   </div>
   <div class="row" style="flex:none;gap:8px;margin:0">
+    <button id="memoBtn" aria-label="共有メモを開く" title="共有メモ（この端末だけ開く）">📝</button>
+    <button id="kbdBtn" aria-label="共有キーボードを開く" title="共有キーボード（この端末だけ開く）">⌨️</button>
     <button id="holoBtn" aria-label="キャラクター表示" title="キャラクター表示（全端末）">🧍</button>
     <a id="helpBtn" href="about.html" aria-label="ヘルプを開く" title="ヘルプ">？</a>
     <button id="settingsBtn" aria-label="設定を開く" title="設定">⚙️</button>
@@ -338,6 +359,27 @@
   <div id="holoStatus"></div>
 </div>
 
+<!-- 共有メモ（テキストエディタ）オーバーレイ：開閉は端末ごと -->
+<div id="memoOverlay">
+  <div class="ovl-head">
+    <div class="ttl">📝 共有メモ</div>
+    <div class="sub" id="memoSyncState"></div>
+    <button class="ovl-close" id="memoCloseBtn" aria-label="メモを閉じる">✕</button>
+  </div>
+  <textarea id="memoText" inputmode="none" placeholder="全端末で共有されるメモです。指でスクロール、ピンチで文字の大きさを変えられます。入力は ⌨️ キーボード画面からもできます。"></textarea>
+</div>
+
+<!-- 全画面キーボードオーバーレイ：開閉は端末ごと -->
+<div id="kbdOverlay">
+  <div class="ovl-head">
+    <div class="ttl">⌨️ 共有キーボード</div>
+    <div class="sub">入力した文字は全端末のメモに反映されます</div>
+    <button class="ovl-close" id="kbdCloseBtn" aria-label="キーボードを閉じる">✕</button>
+  </div>
+  <div id="kbdLine"></div>
+  <div id="kbdBoard"></div>
+</div>
+
 <!-- 鳴動オーバーレイ -->
 <div id="ringOverlay">
   <div class="test">テスト鳴動中</div>
@@ -361,7 +403,7 @@
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (id)=>document.getElementById(id);
-const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles" };
+const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText" };
 let lastTimerH = 0, lastTimerM = 10; // タイマー追加時のデフォルト（前回設定した時間を全端末で共有）
 try{ const tl = JSON.parse(localStorage.getItem(LS.timerLast) || "null"); if(tl && Number.isFinite(tl.h) && Number.isFinite(tl.m)){ lastTimerH = tl.h; lastTimerM = tl.m; } }catch(_){}
 const DAYNAMES = ["日","月","火","水","木","金","土"];
@@ -675,6 +717,250 @@ function stopVibration(){
 }
 function stopSound(){ stopSoundOnly(); stopVibration(); }
 
+/* ---------- 共有メモ（全端末で同じテキストを編集する） ----------
+   本文は users/{uid}/state/memo に保存し、全端末へ即時反映する。
+   メモ画面・キーボード画面の開閉は端末ごとで、同期しない。 */
+let memoStr = localStorage.getItem(LS.memo) || "";
+let memoCaretPos = memoStr.length;
+let memoDirty = false;      // 未送信のローカル変更があるか
+let memoLastSent = memoStr; // 最後に送受信した内容（エコー判定用）
+let memoWriteTimer = 0;
+function memoSetSyncState(t){ const el = $("memoSyncState"); if(el) el.textContent = t || ""; }
+function memoSaveLocal(){ try{ localStorage.setItem(LS.memo, memoStr); }catch(_){} }
+function memoScheduleWrite(){
+  memoDirty = true;
+  memoSetSyncState("同期待ち…");
+  if(memoWriteTimer) clearTimeout(memoWriteTimer);
+  memoWriteTimer = setTimeout(memoFlushWrite, 350);
+}
+async function memoFlushWrite(){
+  memoWriteTimer = 0;
+  if(!fb || !user){ memoDirty = false; return; }
+  const text = memoStr;
+  try{
+    const { fsM } = fb; const r = refs();
+    await fsM.setDoc(r.memoDoc, { text: text, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
+    memoLastSent = text;
+    if(memoStr === text) memoDirty = false;
+    memoSetSyncState("同期済み");
+  }catch(_){ memoSetSyncState("同期できませんでした"); }
+}
+function memoApplyRemote(text){
+  memoStr = text;
+  memoLastSent = text;
+  memoDirty = false;
+  memoCaretPos = Math.min(memoCaretPos, memoStr.length);
+  memoSaveLocal();
+  memoRenderViews();
+  memoSetSyncState("同期済み");
+}
+function memoSetLocal(newText, newCaret){
+  memoStr = newText;
+  memoCaretPos = Math.max(0, Math.min(newCaret, memoStr.length));
+  memoSaveLocal();
+  memoRenderViews();
+  memoScheduleWrite();
+}
+function memoRenderViews(){
+  const ta = $("memoText");
+  if($("memoOverlay").classList.contains("show") && ta.value !== memoStr){
+    const pos = (document.activeElement === ta) ? (ta.selectionStart || 0) : memoCaretPos;
+    ta.value = memoStr;
+    try{ ta.setSelectionRange(Math.min(pos, memoStr.length), Math.min(pos, memoStr.length)); }catch(_){}
+  }
+  if($("kbdOverlay").classList.contains("show")) renderKbdLine();
+}
+/* メモ画面（キーボードなし・タッチジェスチャー：スクロール＋ピンチで文字サイズ） */
+let memoFontPx = parseInt(localStorage.getItem("syncAlarm.memoFont") || "18", 10) || 18;
+function openMemo(){
+  memoCaretPos = Math.min(memoCaretPos, memoStr.length);
+  $("memoOverlay").classList.add("show");
+  const ta = $("memoText");
+  ta.style.fontSize = memoFontPx + "px";
+  if(ta.value !== memoStr) ta.value = memoStr;
+  try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
+  memoSetSyncState(memoDirty ? "同期待ち…" : "同期済み");
+}
+function closeMemo(){
+  $("memoOverlay").classList.remove("show");
+  if(memoWriteTimer){ clearTimeout(memoWriteTimer); memoFlushWrite(); }
+}
+$("memoBtn").addEventListener("click", openMemo);
+$("memoCloseBtn").addEventListener("click", closeMemo);
+$("memoText").addEventListener("input", (e)=>{
+  memoSetLocal(e.target.value, e.target.selectionStart || 0);
+});
+["click", "keyup", "touchend"].forEach((ev)=>{
+  $("memoText").addEventListener(ev, ()=>{ memoCaretPos = $("memoText").selectionStart || 0; });
+});
+(function(){
+  const ta = $("memoText");
+  let pinchDist = 0;
+  ta.addEventListener("touchstart", (e)=>{
+    if(e.touches.length === 2){
+      pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    }
+  }, { passive: true });
+  ta.addEventListener("touchmove", (e)=>{
+    if(e.touches.length === 2 && pinchDist > 0){
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      if(Math.abs(d - pinchDist) > 24){
+        memoFontPx = Math.max(12, Math.min(44, memoFontPx + (d > pinchDist ? 2 : -2)));
+        ta.style.fontSize = memoFontPx + "px";
+        try{ localStorage.setItem("syncAlarm.memoFont", String(memoFontPx)); }catch(_){}
+        pinchDist = d;
+      }
+      e.preventDefault();
+    }
+  }, { passive: false });
+})();
+/* 全画面キーボード（この画面独自のキー配列。OSキーボードは使わない） */
+let kbdMode = "kana"; // kana | abc | num
+let kbdShift = false;
+const KANA_ROWS = [
+  ["あ","い","う","え","お"],
+  ["か","き","く","け","こ"],
+  ["さ","し","す","せ","そ"],
+  ["た","ち","つ","て","と"],
+  ["な","に","ぬ","ね","の"],
+  ["は","ひ","ふ","へ","ほ"],
+  ["ま","み","む","め","も"],
+  ["や","ゆ","よ","、","。"],
+  ["ら","り","る","れ","ろ"],
+  ["わ","を","ん","ー","・"]
+];
+const DAKU_NEXT = {};
+[["か","が"],["き","ぎ"],["く","ぐ"],["け","げ"],["こ","ご"],
+ ["さ","ざ"],["し","じ"],["す","ず"],["せ","ぜ"],["そ","ぞ"],
+ ["た","だ"],["ち","ぢ"],["つ","づ","っ"],["て","で"],["と","ど"],
+ ["は","ば","ぱ"],["ひ","び","ぴ"],["ふ","ぶ","ぷ"],["へ","べ","ぺ"],["ほ","ぼ","ぽ"],
+ ["あ","ぁ"],["い","ぃ"],["う","ぅ"],["え","ぇ"],["お","ぉ"],
+ ["や","ゃ"],["ゆ","ゅ"],["よ","ょ"],["わ","ゎ"]].forEach((cyc)=>{
+  cyc.forEach((ch, i)=>{ DAKU_NEXT[ch] = cyc[(i + 1) % cyc.length]; });
+});
+function renderKbdLine(){
+  const el = $("kbdLine");
+  if(!el) return;
+  const start = memoStr.lastIndexOf("\n", memoCaretPos - 1) + 1;
+  let end = memoStr.indexOf("\n", memoCaretPos);
+  if(end < 0) end = memoStr.length;
+  const before = memoStr.slice(start, memoCaretPos);
+  const after = memoStr.slice(memoCaretPos, end);
+  el.innerHTML = "";
+  el.appendChild(document.createTextNode(before));
+  const c = document.createElement("span"); c.className = "caret"; el.appendChild(c);
+  el.appendChild(document.createTextNode(after));
+  const fs = parseFloat(getComputedStyle(el).fontSize) || 20;
+  el.scrollLeft = Math.max(0, before.length * fs * 0.62 - 60);
+}
+function kbdInsert(text){
+  memoSetLocal(memoStr.slice(0, memoCaretPos) + text + memoStr.slice(memoCaretPos), memoCaretPos + text.length);
+  if(kbdShift){ kbdShift = false; buildKbd(); }
+}
+function kbdBackspace(){
+  if(memoCaretPos <= 0) return;
+  memoSetLocal(memoStr.slice(0, memoCaretPos - 1) + memoStr.slice(memoCaretPos), memoCaretPos - 1);
+}
+function kbdTransform(){
+  if(memoCaretPos <= 0) return;
+  const nx = DAKU_NEXT[memoStr[memoCaretPos - 1]];
+  if(!nx) return;
+  memoSetLocal(memoStr.slice(0, memoCaretPos - 1) + nx + memoStr.slice(memoCaretPos), memoCaretPos);
+}
+function kbdAction(act){
+  if(act === "enter") kbdInsert("\n");
+  else if(act === "space") kbdInsert(" ");
+  else if(act === "left"){ memoCaretPos = Math.max(0, memoCaretPos - 1); renderKbdLine(); }
+  else if(act === "right"){ memoCaretPos = Math.min(memoStr.length, memoCaretPos + 1); renderKbdLine(); }
+  else if(act === "daku") kbdTransform();
+  else if(act === "shift"){ kbdShift = !kbdShift; buildKbd(); }
+  else if(act === "mode:kana"){ kbdMode = "kana"; buildKbd(); }
+  else if(act === "mode:abc"){ kbdMode = "abc"; buildKbd(); }
+  else if(act === "mode:num"){ kbdMode = "num"; buildKbd(); }
+  else if(act.startsWith("ch:")) kbdInsert(act.slice(3));
+}
+function kbdAttachKey(btn, act){
+  if(act === "back"){
+    // 長押しで連続削除
+    let t1 = 0, t2 = 0;
+    btn.addEventListener("pointerdown", (e)=>{
+      e.preventDefault();
+      kbdBackspace();
+      t1 = setTimeout(()=>{ t2 = setInterval(kbdBackspace, 60); }, 420);
+    });
+    const stop = ()=>{ clearTimeout(t1); clearInterval(t2); };
+    btn.addEventListener("pointerup", stop);
+    btn.addEventListener("pointerleave", stop);
+    btn.addEventListener("pointercancel", stop);
+  } else {
+    btn.addEventListener("click", ()=> kbdAction(act));
+  }
+}
+function buildKbd(){
+  const board = $("kbdBoard");
+  if(!board) return;
+  board.innerHTML = "";
+  const addRow = (keys)=>{
+    const row = document.createElement("div"); row.className = "kbd-row";
+    for(const k of keys){
+      const b = document.createElement("button");
+      b.className = "kbd-key" + (k.cls ? " " + k.cls : "") + (k.on ? " on" : "");
+      b.textContent = k.label;
+      kbdAttachKey(b, k.act);
+      row.appendChild(b);
+    }
+    board.appendChild(row);
+  };
+  const ch = (c)=>({ label: kbdShift ? c.toUpperCase() : c, act: "ch:" + (kbdShift ? c.toUpperCase() : c) });
+  const ctrlKana = [
+    { label: "ABC", act: "mode:abc" }, { label: "123", act: "mode:num" },
+    { label: "゛小", act: "daku" }, { label: "⌫", act: "back", cls: "wide" }
+  ];
+  const ctrlAbc = [
+    { label: "あ", act: "mode:kana" }, { label: "123", act: "mode:num" },
+    { label: "◀", act: "left" }, { label: "スペース", act: "space", cls: "space" },
+    { label: "▶", act: "right" }, { label: "改行", act: "enter", cls: "wide" }
+  ];
+  const ctrlNum = [
+    { label: "あ", act: "mode:kana" }, { label: "ABC", act: "mode:abc" },
+    { label: "◀", act: "left" }, { label: "スペース", act: "space", cls: "space" },
+    { label: "▶", act: "right" }, { label: "改行", act: "enter", cls: "wide" }
+  ];
+  const bottomKana = [
+    { label: "◀", act: "left" }, { label: "スペース", act: "space", cls: "space" },
+    { label: "▶", act: "right" }, { label: "改行", act: "enter", cls: "wide" }
+  ];
+  if(kbdMode === "kana"){
+    for(const r of KANA_ROWS) addRow(r.map((c)=>({ label: c, act: "ch:" + c })));
+    addRow(ctrlKana);
+    addRow(bottomKana);
+  } else if(kbdMode === "abc"){
+    addRow([..."qwertyuiop"].map(ch));
+    addRow([..."asdfghjkl"].map(ch));
+    addRow([{ label: "⇧", act: "shift", on: kbdShift, cls: "wide" },
+      ...[..."zxcvbnm"].map(ch),
+      { label: "⌫", act: "back", cls: "wide" }]);
+    addRow(ctrlAbc);
+  } else {
+    addRow([..."1234567890"].map((c)=>({ label: c, act: "ch:" + c })));
+    addRow([..."-/:;()¥&@\""].map((c)=>({ label: c, act: "ch:" + c })));
+    addRow([..."。、・？！〜％＃＊"].map((c)=>({ label: c, act: "ch:" + c })).concat([{ label: "⌫", act: "back", cls: "wide" }]));
+    addRow(ctrlNum);
+  }
+  renderKbdLine();
+}
+function openKbd(){
+  memoCaretPos = Math.min(memoCaretPos, memoStr.length);
+  $("kbdOverlay").classList.add("show");
+  buildKbd();
+}
+function closeKbd(){
+  $("kbdOverlay").classList.remove("show");
+  if(memoWriteTimer){ clearTimeout(memoWriteTimer); memoFlushWrite(); }
+}
+$("kbdBtn").addEventListener("click", openKbd);
+$("kbdCloseBtn").addEventListener("click", closeKbd);
+
 /* ---------- 端末内ファイルのP2P同期（VRMモデル・鳴動曲） ----------
    端末で指定したファイルを、この端末のキャッシュに保存し、選択値 "local:名前" を全端末へ同期する。
    持っていない端末は p2pFiles/{fileKey}/requests に受信リクエストを書き、
@@ -931,6 +1217,7 @@ function refs(){
     timersCol: fsM.collection(db, "users", uid, "timers"),
     stateDoc: fsM.doc(db, "users", uid, "state", "current"),
     holoStateDoc: fsM.doc(db, "users", uid, "state", "holo"),
+    memoDoc: fsM.doc(db, "users", uid, "state", "memo"),
     settingsDoc: fsM.doc(db, "users", uid, "settings", "app"),
     p2pFilesCol: fsM.collection(db, "users", uid, "p2pFiles"),
     p2pCallsCol: fsM.collection(db, "users", uid, "p2pCalls"),
@@ -1189,6 +1476,16 @@ async function onSignedIn(){
   unsubs.push(fsM.onSnapshot(r.holoStateDoc, (snap)=>{
     holoState = snap.exists()? snap.data() : null;
     handleHoloState();
+  }));
+  // 共有メモ（本文の同期。開閉は端末ごと）
+  unsubs.push(fsM.onSnapshot(r.memoDoc, (snap)=>{
+    if(!snap.exists()) return;
+    const d = snap.data();
+    if(!d || typeof d.text !== "string") return;
+    if(d.updatedBy === deviceId) return; // 自分の書き込みのエコー
+    if(d.text === memoLastSent) return;
+    if(memoDirty) return; // 自分が編集中なら自分の内容を優先する（書き込み完了後に相手側が取り込む）
+    memoApplyRemote(d.text);
   }));
   p2pStartWatchers(); // 端末内ファイルのP2P同期（送信リクエスト監視＋受信待機）
   setInterval(schedulerTick, 250);
