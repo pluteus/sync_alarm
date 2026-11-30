@@ -30,7 +30,7 @@ import com.pluteus.syncalarm.databinding.ActivityKeyboardBinding
  */
 class KeyboardActivity : AppCompatActivity() {
     private lateinit var binding: ActivityKeyboardBinding
-    private var mode = "os" // os | abc | num
+    private var mode = "os" // os | board（独自キーボードはABC＋123統合）
     private var shiftMode = 0 // 0=オフ / 1=次の1文字だけ / 2=CAPS
     private var lastShiftTap = 0L
     private var applyingOs = false
@@ -53,8 +53,7 @@ class KeyboardActivity : AppCompatActivity() {
         MemoStore.start(this)
         binding.kbdCloseBtn.setOnClickListener { finish() }
         binding.tabOs.setOnClickListener { setMode("os") }
-        binding.tabAbc.setOnClickListener { setMode("abc") }
-        binding.tabNum.setOnClickListener { setMode("num") }
+        binding.tabBoard.setOnClickListener { setMode("board") }
 
         // OSキーボードでの入力を共有メモの「現在の行」へ反映する
         binding.kbdOsInput.addTextChangedListener(object : TextWatcher {
@@ -141,7 +140,7 @@ class KeyboardActivity : AppCompatActivity() {
     }
 
     private fun styleTabs() {
-        val tabs = listOf(binding.tabOs to "os", binding.tabAbc to "abc", binding.tabNum to "num")
+        val tabs = listOf(binding.tabOs to "os", binding.tabBoard to "board")
         for ((b, m) in tabs) {
             val active = mode == m
             b.backgroundTintList = ContextCompat.getColorStateList(this, if (active) R.color.accent else R.color.panel2)
@@ -212,8 +211,7 @@ class KeyboardActivity : AppCompatActivity() {
                 buildBoard()
             }
             act == "mode:os" -> setMode("os")
-            act == "mode:abc" -> setMode("abc")
-            act == "mode:num" -> setMode("num")
+            act == "mode:board" -> setMode("board")
             act.startsWith("ch:") -> insert(act.substring(3))
         }
     }
@@ -277,27 +275,19 @@ class KeyboardActivity : AppCompatActivity() {
             KeySpec(out.toString(), "ch:$out")
         }
         val chPlain = { c: Char -> KeySpec(c.toString(), "ch:$c") }
-        when (mode) {
-            "abc" -> {
-                addRow("qwertyuiop".map(chAbc))
-                addRow("asdfghjkl".map(chAbc))
-                addRow(listOf(KeySpec(if (shiftMode == 2) "⇧⇧" else "⇧", "shift", 1.7f, shiftMode > 0)) + "zxcvbnm".map(chAbc) + listOf(KeySpec("⌫", "back", 1.7f)))
-                addRow(listOf(
-                    KeySpec("OS", "mode:os"), KeySpec("123", "mode:num"),
-                    KeySpec("◀", "left"), KeySpec("スペース", "space", 4f),
-                    KeySpec("▶", "right"), KeySpec("改行", "enter", 1.7f)
-                ))
-            }
-            "num" -> {
-                addRow("1234567890".map(chPlain))
-                addRow("-/:;()¥&@\"".map(chPlain))
-                addRow("。、・？！〜％＃＊".map(chPlain) + listOf(KeySpec("⌫", "back", 1.7f)))
-                addRow(listOf(
-                    KeySpec("OS", "mode:os"), KeySpec("ABC", "mode:abc"),
-                    KeySpec("◀", "left"), KeySpec("スペース", "space", 4f),
-                    KeySpec("▶", "right"), KeySpec("改行", "enter", 1.7f)
-                ))
-            }
+        if (mode == "board") {
+            // ABCと123を共通化した統合キーボード（数字・英字・記号を1画面に）
+            addRow("1234567890".map(chPlain))
+            addRow("qwertyuiop".map(chAbc))
+            addRow("asdfghjkl".map(chAbc))
+            addRow(listOf(KeySpec(if (shiftMode == 2) "⇧⇧" else "⇧", "shift", 1.7f, shiftMode > 0)) + "zxcvbnm".map(chAbc) + listOf(KeySpec("⌫", "back", 1.7f)))
+            addRow("-/:;()¥&@\"".map(chPlain))
+            addRow("。、・？！〜％＃＊".map(chPlain))
+            addRow(listOf(
+                KeySpec("OS", "mode:os"),
+                KeySpec("◀", "left"), KeySpec("スペース", "space", 4f),
+                KeySpec("▶", "right"), KeySpec("改行", "enter", 1.7f)
+            ))
         }
         renderLine()
     }
