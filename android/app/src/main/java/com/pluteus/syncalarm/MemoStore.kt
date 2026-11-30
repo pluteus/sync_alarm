@@ -27,6 +27,8 @@ object MemoStore {
     private var deviceId: String = ""
     private val handler = Handler(Looper.getMainLooper())
     private var pendingWrite: Runnable? = null
+    private var lastSentCaret: Int = 0
+    private var pendingCaret: Runnable? = null
 
     /** リモート本文を取り込んだときに呼ぶ（表示中アクティビティが設定する）。 */
     var onRemoteUpdate: (() -> Unit)? = null
@@ -45,19 +47,35 @@ object MemoStore {
         text = p.getString("text", "") ?: ""
         lastSent = text
         caret = text.length
+        lastSentCaret = caret
         fontSp = p.getFloat("fontSp", 18f)
         reg = doc.addSnapshotListener { snap, _ ->
             if (snap == null || !snap.exists()) return@addSnapshotListener
-            val t = snap.getString("text") ?: return@addSnapshotListener
+            val remoteCaret = snap.getLong("caret")?.toInt()
             val by = snap.getString("updatedBy")
-            if (by != null && by == deviceId) return@addSnapshotListener // 自分のエコー
-            if (t == lastSent) return@addSnapshotListener
-            if (dirty) return@addSnapshotListener // 編集中はローカル優先
-            text = t
-            lastSent = t
-            if (caret > text.length) caret = text.length
-            persist(ctx)
-            onRemoteUpdate?.invoke()
+            if (by != null && by == deviceId) { // 自分のエコー
+                if (remoteCaret != null) lastSentCaret = remoteCaret
+                return@addSnapshotListener
+            }
+            val t = snap.getString("text")
+            if (t != null && t != lastSent) {
+                if (dirty) return@addSnapshotListener // 編集中はローカル優先
+                text = t
+                lastSent = t
+                if (remoteCaret != null) {
+                    caret = remoteCaret.coerceIn(0, text.length)
+                    lastSentCaret = caret
+                } else if (caret > text.length) {
+                    caret = text.length
+                }
+                persist(ctx)
+                onRemoteUpdate?.invoke()
+            } else if (remoteCaret != null && remoteCaret != caret && !dirty) {
+                // キャレット位置だけの同期（タップした行・位置が他の端末にも伝わる）
+                caret = remoteCaret.coerceIn(0, text.length)
+                lastSentCaret = caret
+                onRemoteUpdate?.invoke()
+            }
         }
     }
 
@@ -89,20 +107,47 @@ object MemoStore {
         val uid = Repo.uid() ?: return
         val doc = Repo.memoDoc(uid) ?: return
         val writing = text
+        val writingCaret = caret
         doc.set(
             mapOf(
                 "text" to writing,
+                "caret" to writingCaret,
                 "updatedBy" to deviceId,
                 "updatedAt" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()
         ).addOnSuccessListener {
             lastSent = writing
+            lastSentCaret = writingCaret
             if (text == writing) dirty = false
             onSyncState?.invoke("同期済み")
         }.addOnFailureListener {
             onSyncState?.invoke("同期できませんでした")
         }
+    }
+
+    /** キャレット位置だけを移動して同期する（タップやカーソル移動用、250msデバウンス）。 */
+    fun setCaret(ctx: Context, pos: Int) {
+        caret = pos.coerceIn(0, text.length)
+        if (caret == lastSentCaret) return
+        pendingCaret?.let { handler.removeCallbacks(it) }
+        val r = Runnable { flushCaret(ctx) }
+        pendingCaret = r
+        handler.postDelayed(r, 250)
+    }
+
+    private fun flushCaret(ctx: Context) {
+        val uid = Repo.uid() ?: return
+        val doc = Repo.memoDoc(uid) ?: return
+        val c = caret
+        doc.set(
+            mapOf(
+                "caret" to c,
+                "updatedBy" to deviceId,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        ).addOnSuccessListener { lastSentCaret = c }
     }
 
     fun saveFont(ctx: Context) {

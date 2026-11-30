@@ -80,6 +80,19 @@ class KeyboardActivity : AppCompatActivity() {
                 false
             }
         }
+        // 1行表示をタップしたら、その文字間にキャレットを移動する（独自キーボードモード）
+        binding.kbdLine.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_UP) onLineTap(e)
+            false
+        }
+        // OS入力欄でタップした位置もキャレット同期に乗せる
+        binding.kbdOsInput.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                val r = lineRange()
+                MemoStore.setCaret(this, r.first + binding.kbdOsInput.selectionStart.coerceAtLeast(0))
+            }
+            false
+        }
         applyMode(focusOs = false)
     }
 
@@ -159,6 +172,19 @@ class KeyboardActivity : AppCompatActivity() {
         applyingOs = false
     }
 
+    private fun onLineTap(e: MotionEvent) {
+        val tv = binding.kbdLine
+        val layout = tv.layout ?: return
+        val r = lineRange()
+        val caretInLine = MemoStore.caret.coerceIn(0, MemoStore.text.length) - r.first
+        val x = (e.x - tv.totalPaddingLeft).coerceAtLeast(0f)
+        var off = layout.getOffsetForHorizontal(0, x)
+        // 表示にはキャレット文字（▏）が1文字挟まっているので補正する
+        if (off > caretInLine) off -= 1
+        MemoStore.setCaret(this, r.first + off.coerceIn(0, r.second - r.first))
+        renderLine()
+    }
+
     private fun renderLine() {
         if (mode == "os") return // OSモードでは1行表示は入力欄そのもの
         val text = MemoStore.text
@@ -197,8 +223,8 @@ class KeyboardActivity : AppCompatActivity() {
         when {
             act == "enter" -> insert("\n")
             act == "space" -> insert(" ")
-            act == "left" -> { MemoStore.caret = (MemoStore.caret - 1).coerceAtLeast(0); renderLine() }
-            act == "right" -> { MemoStore.caret = (MemoStore.caret + 1).coerceAtMost(MemoStore.text.length); renderLine() }
+            act == "left" -> { MemoStore.setCaret(this, MemoStore.caret - 1); renderLine() }
+            act == "right" -> { MemoStore.setCaret(this, MemoStore.caret + 1); renderLine() }
             act == "shift" -> {
                 // 1回押し=次の1文字だけ、ダブルタップ=CAPS（もう1回押しで解除）
                 val now = SystemClock.uptimeMillis()

@@ -57,7 +57,7 @@ class MemoActivity : AppCompatActivity() {
         edit.setOnTouchListener { _, e ->
             scaleDetector.onTouchEvent(e)
             if (e.actionMasked == MotionEvent.ACTION_UP) {
-                MemoStore.caret = edit.selectionStart.coerceAtLeast(0)
+                MemoStore.setCaret(this@MemoActivity, edit.selectionStart.coerceAtLeast(0))
             }
             false // EditText 本来のスクロール・選択操作は妨げない
         }
