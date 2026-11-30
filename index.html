@@ -384,8 +384,7 @@
   <input id="kbdOsInput" type="text" autocomplete="off" autocapitalize="off" style="display:none" placeholder="ここに入力（OSキーボード）">
   <div id="kbdTabs">
     <button class="kbd-tab" id="kbdTabOs">OSキーボード</button>
-    <button class="kbd-tab" id="kbdTabAbc">ABC</button>
-    <button class="kbd-tab" id="kbdTabNum">123</button>
+    <button class="kbd-tab" id="kbdTabAbc">キーボード（ABC＋123）</button>
   </div>
   <div id="kbdBoard"></div>
 </div>
@@ -828,7 +827,7 @@ $("memoText").addEventListener("input", (e)=>{
   }, { passive: false });
 })();
 /* 全画面キーボード（この画面独自のキー配列。OSキーボードは使わない） */
-let kbdMode = "os"; // os | abc | num（50音モードは廃止し、OS標準キーボードに置き換えた）
+let kbdMode = "os"; // os | board（50音モードは廃止し、OS標準キーボードに置き換えた。独自キーボードはABC＋123統合）
 let kbdShiftMode = 0; // 0=オフ / 1=次の1文字だけ大文字 / 2=CAPS（Shiftのダブルタップで切替）
 let kbdShiftTapAt = 0;
 function kbdLineRange(){
@@ -895,8 +894,7 @@ function kbdAction(act){
     buildKbd();
   }
   else if(act === "mode:os"){ setKbdMode("os"); }
-  else if(act === "mode:abc"){ setKbdMode("abc"); }
-  else if(act === "mode:num"){ setKbdMode("num"); }
+  else if(act === "mode:board"){ setKbdMode("board"); }
   else if(act.startsWith("ch:")) kbdInsert(act.slice(3));
 }
 function kbdAttachKey(btn, act){
@@ -926,8 +924,7 @@ function buildKbd(){
   $("kbdLine").style.display = isOs ? "none" : "block";
   $("kbdOsInput").style.display = isOs ? "block" : "none";
   $("kbdTabOs").classList.toggle("on", isOs);
-  $("kbdTabAbc").classList.toggle("on", kbdMode === "abc");
-  $("kbdTabNum").classList.toggle("on", kbdMode === "num");
+  $("kbdTabAbc").classList.toggle("on", kbdMode === "board");
   if(isOs){ syncOsInput(false); return; }
   const addRow = (keys)=>{
     const row = document.createElement("div"); row.className = "kbd-row";
@@ -941,29 +938,21 @@ function buildKbd(){
     board.appendChild(row);
   };
   const ch = (c)=>({ label: kbdShiftMode > 0 ? c.toUpperCase() : c, act: "ch:" + (kbdShiftMode > 0 ? c.toUpperCase() : c) });
-  const ctrlAbc = [
-    { label: "OS", act: "mode:os" }, { label: "123", act: "mode:num" },
+  const plain = (c)=>({ label: c, act: "ch:" + c });
+  // ABCと123を共通化した統合キーボード（数字・英字・記号を1画面に）
+  addRow([..."1234567890"].map(plain));
+  addRow([..."qwertyuiop"].map(ch));
+  addRow([..."asdfghjkl"].map(ch));
+  addRow([{ label: kbdShiftMode === 2 ? "⇧⇧" : "⇧", act: "shift", on: kbdShiftMode > 0, cls: "wide" },
+    ...[..."zxcvbnm"].map(ch),
+    { label: "⌫", act: "back", cls: "wide" }]);
+  addRow([..."-/:;()¥&@\""].map(plain));
+  addRow([..."。、・？！〜％＃＊"].map(plain));
+  addRow([
+    { label: "OS", act: "mode:os" },
     { label: "◀", act: "left" }, { label: "スペース", act: "space", cls: "space" },
     { label: "▶", act: "right" }, { label: "改行", act: "enter", cls: "wide" }
-  ];
-  const ctrlNum = [
-    { label: "OS", act: "mode:os" }, { label: "ABC", act: "mode:abc" },
-    { label: "◀", act: "left" }, { label: "スペース", act: "space", cls: "space" },
-    { label: "▶", act: "right" }, { label: "改行", act: "enter", cls: "wide" }
-  ];
-  if(kbdMode === "abc"){
-    addRow([..."qwertyuiop"].map(ch));
-    addRow([..."asdfghjkl"].map(ch));
-    addRow([{ label: kbdShiftMode === 2 ? "⇧⇧" : "⇧", act: "shift", on: kbdShiftMode > 0, cls: "wide" },
-      ...[..."zxcvbnm"].map(ch),
-      { label: "⌫", act: "back", cls: "wide" }]);
-    addRow(ctrlAbc);
-  } else {
-    addRow([..."1234567890"].map((c)=>({ label: c, act: "ch:" + c })));
-    addRow([..."-/:;()¥&@\""].map((c)=>({ label: c, act: "ch:" + c })));
-    addRow([..."。、・？！〜％＃＊"].map((c)=>({ label: c, act: "ch:" + c })).concat([{ label: "⌫", act: "back", cls: "wide" }]));
-    addRow(ctrlNum);
-  }
+  ]);
   renderKbdLine();
 }
 function openKbd(){
@@ -979,8 +968,7 @@ function closeKbd(){
 $("kbdBtn").addEventListener("click", openKbd);
 $("kbdCloseBtn").addEventListener("click", closeKbd);
 $("kbdTabOs").addEventListener("click", ()=> setKbdMode("os"));
-$("kbdTabAbc").addEventListener("click", ()=> setKbdMode("abc"));
-$("kbdTabNum").addEventListener("click", ()=> setKbdMode("num"));
+$("kbdTabAbc").addEventListener("click", ()=> setKbdMode("board"));
 $("kbdOsInput").addEventListener("input", (e)=>{
   const inp = e.target;
   const r = kbdLineRange();
