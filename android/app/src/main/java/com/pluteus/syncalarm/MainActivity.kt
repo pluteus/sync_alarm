@@ -132,6 +132,12 @@ class MainActivity : AppCompatActivity() {
         SyncWorker.enqueuePeriodic(this)
 
         binding.settingsBtn.setOnClickListener { showSettingsDialog() }
+        binding.memoBtn.setOnClickListener {
+            startActivity(android.content.Intent(this, MemoActivity::class.java))
+        }
+        binding.kbdBtn.setOnClickListener {
+            startActivity(android.content.Intent(this, KeyboardActivity::class.java))
+        }
         binding.addBtn.setOnClickListener { showAlarmDialog(null) }
         binding.addTimerBtn.setOnClickListener { showTimerDialog() }
         binding.testBtn.setOnClickListener {
@@ -213,6 +219,8 @@ class MainActivity : AppCompatActivity() {
         val col = Repo.alarmsCol(uid) ?: return
         // 端末内ファイルのP2P同期を開始（送信リクエスト監視＋受信待機）
         P2p.start(this)
+        // 共有メモの同期を開始
+        MemoStore.start(this)
         P2p.onStatus = { msg -> settingsP2pStatus?.invoke(msg) }
         P2p.onTrackReceived = { settingsTrackRefresh?.invoke() }
         alarmsReg?.remove()

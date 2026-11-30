@@ -27,6 +27,10 @@ object Repo {
     fun stateDoc(uid: String): DocumentReference? =
         db()?.collection("users")?.document(uid)?.collection("state")?.document("current")
 
+    /** 共有メモの本文（users/{uid}/state/memo）。PWA版と共通。 */
+    fun memoDoc(uid: String): DocumentReference? =
+        db()?.collection("users")?.document(uid)?.collection("state")?.document("memo")
+
     fun devicesCol(uid: String): CollectionReference? =
         db()?.collection("users")?.document(uid)?.collection("devices")
 

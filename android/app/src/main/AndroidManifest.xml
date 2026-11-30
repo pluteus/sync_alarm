@@ -33,6 +33,14 @@
         </activity>
 
         <activity
+            android:name=".MemoActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".KeyboardActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".RingActivity"
             android:exported="false"
             android:excludeFromRecents="true"
