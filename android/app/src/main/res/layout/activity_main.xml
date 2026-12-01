@@ -14,17 +14,8 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
+            android:gravity="end|center_vertical"
             android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="⏰ 同期アラーム"
-                android:textColor="@color/text"
-                android:textSize="20sp"
-                android:textStyle="bold" />
 
             <Button
                 android:id="@+id/memoBtn"
@@ -70,13 +61,6 @@
                 android:text="⚙"
                 android:textSize="18sp" />
         </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="複数端末で一斉に鳴って、1台で止めると全部止まる起床アラーム（Android版）"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
 
         <!-- ログイン -->
         <LinearLayout
