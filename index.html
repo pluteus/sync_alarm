@@ -242,7 +242,7 @@
     <div class="row"><button id="bgmFileBtn">📁 端末内の音楽ファイルを指定</button></div>
     <input type="file" id="bgmFileInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" class="hidden">
     <p class="sub" id="p2pBgmStatus"></p>
-    <p class="sub">端末内の曲を指定すると、その曲が鳴動曲に選ばれ、他の端末へはP2P通信で送られます。送る側の端末でアプリを開いている必要があります。</p>
+    <p class="sub">端末内の曲を指定すると、その曲が鳴動曲に選ばれ、クラウド（Firebase Storage）へアップロードされて他の端末へ送られます。</p>
     <label>🕐 時刻サーバー（全端末で同期）</label>
     <select id="ntpSel">
       <option value="ntp.nict.jp">ntp.nict.jp</option>
@@ -292,7 +292,7 @@
     <div class="row"><button id="vrmFileBtn">📁 端末内のVRMファイルを指定</button></div>
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
-    <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、他の端末へはP2P通信で送られます。送る側の端末でアプリを開いている必要があります。</p>
+    <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウド（Firebase Storage）へアップロードされて他の端末へ送られます。</p>
     <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）と再生モーションは全端末で同期し、モーションは自動で切り替わります。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
@@ -459,7 +459,7 @@ let lastSyncNonce = null;
 let bgmEntries = [];
 let musicAudio = null, musicUrl = null;
 function trackUrl(name){ return BGM_BASE + encodeURIComponent(name.normalize("NFC")); }
-// 端末内ファイル（P2Pで同期する）：選択値は "local:ファイル名" の形で全端末に同期される
+// 端末内ファイル（Firebase Storageで同期する）：選択値は "local:ファイル名" の形で全端末に同期される
 function isLocalName(n){ return typeof n === "string" && n.startsWith("local:"); }
 function localBare(n){ return isLocalName(n) ? n.slice(6) : n; }
 function trackCacheKey(name){ return isLocalName(name) ? "https://local.sync-alarm/bgm/" + encodeURIComponent(localBare(name).normalize("NFC")) : trackUrl(name); }
@@ -583,13 +583,14 @@ function closeTimerModal(){ editingTimerId = null; $("timerModal").classList.rem
 /* ---------- Firebase 初期化 ---------- */
 async function initFirebase(cfg){
   const base = "https://www.gstatic.com/firebasejs/10.12.5/";
-  const [appM, authM, fsM] = await Promise.all([
-    import(base+"firebase-app.js"), import(base+"firebase-auth.js"), import(base+"firebase-firestore.js")
+  const [appM, authM, fsM, stM] = await Promise.all([
+    import(base+"firebase-app.js"), import(base+"firebase-auth.js"), import(base+"firebase-firestore.js"), import(base+"firebase-storage.js")
   ]);
   const app = appM.initializeApp(cfg);
   const auth = authM.getAuth(app);
   const db = fsM.getFirestore(app);
-  return { app, auth, db, authM, fsM };
+  const storage = stM.getStorage(app);
+  return { app, auth, db, authM, fsM, stM, storage };
 }
 
 /* ---------- 音 ---------- */
@@ -649,10 +650,9 @@ async function trackCached(name){
 }
 async function downloadTrack(name){
   if(isLocalName(name)){
-    // 端末内ファイルはサーバーに無いので、持っている端末へP2P受信を依頼する
+    // 端末内ファイルは Firebase Storage から取得する
     if(await trackCached(name)) return true;
-    p2pRequestFile("bgm", name);
-    return false;
+    return cloudFetchFile("bgm", name);
   }
   try{
     const url = trackUrl(name);
@@ -720,8 +720,9 @@ async function updateTrackHint(){
   if(!trackName){ h.textContent = "曲を指定すると各端末にダウンロードされ、鳴動時に再生されます。見つからない場合はビープ音になります。"; return; }
   if(isLocalName(trackName)){
     if(await trackCached(trackName)){ h.textContent = "「"+localBare(trackName)+"」はこの端末に保存済みです（端末内ファイル）。"; return; }
-    h.textContent = "「"+localBare(trackName)+"」を他の端末からP2P受信を待っています…（指定した端末でアプリを開いてください）";
-    p2pRequestFile("bgm", trackName);
+    h.textContent = "「"+localBare(trackName)+"」をクラウドからダウンロード中…";
+    const okF = await cloudFetchFile("bgm", trackName);
+    h.textContent = okF ? "「"+localBare(trackName)+"」はこの端末に保存済みです（端末内ファイル）。" : "「"+localBare(trackName)+"」のダウンロードに失敗しました。鳴動時はビープ音になります。";
     return;
   }
   if(await trackCached(trackName)){ h.textContent = "「"+trackName+"」はこの端末にダウンロード済みです。"; return; }
@@ -1088,10 +1089,11 @@ $("kbdLine").addEventListener("click", (e)=>{
   memoSetCaret(r.start + gap);
 });
 
-/* ---------- 端末内ファイルのP2P同期（VRMモデル・鳴動曲） ----------
+/* ---------- 端末内ファイルのクラウド同期（VRMモデル・鳴動曲） ----------
    端末で指定したファイルを、この端末のキャッシュに保存し、選択値 "local:名前" を全端末へ同期する。
-   持っていない端末は p2pFiles/{fileKey}/requests に受信リクエストを書き、
-   提供側（ファイルを指定した端末）が WebRTC DataChannel で直接送る（サーバー経由ではない）。 */
+   ファイル本体は Firebase Storage の users/{uid}/files/{kind}/{名前} にアップロードされ、
+   持っていない端末はそこからダウンロードする（旧方式のP2P直接通信は廃止）。
+   p2pFiles/{fileKey} はファイルの登録簿として引き続き使う。 */
 function p2pRegLoad(){ try{ return JSON.parse(localStorage.getItem(LS.localFiles) || "{}"); }catch(_){ return {}; } }
 function p2pRegAdd(kind, bare, size){
   const reg = p2pRegLoad();
@@ -1106,17 +1108,62 @@ function p2pSetStatus(kind, text){
   // 進捗％は0%のときだけ記録し、完了・失敗・開始はすべてログに残す
   if(text && (!/中…/.test(text) || /0%/.test(text))) ulog("転送", text);
 }
-const p2pRequestedAt = {}; // fileKey -> 最後にリクエストした時刻（連打防止）
-async function p2pRequestFile(kind, selectionName){
-  if(!fb || !user || !isLocalName(selectionName)) return;
-  const key = p2pFileKey(kind, localBare(selectionName));
-  const now = Date.now();
-  if(p2pRequestedAt[key] && now - p2pRequestedAt[key] < 30000) return;
-  p2pRequestedAt[key] = now;
+function cloudPath(kind, bare){ return "users/" + user.uid + "/files/" + kind + "/" + bare; }
+/* 指定した端末内ファイルを Firebase Storage へアップロードする */
+async function cloudUploadFile(kind, bare){
+  if(!fb || !user) return false;
   try{
-    const { fsM, db } = fb;
-    await fsM.setDoc(fsM.doc(db, "users", user.uid, "p2pFiles", key, "requests", deviceId), { at: now, name: deviceName || "端末" });
-  }catch(_){}
+    const c = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
+    const hit = await c.match(kind === "vrm" ? vrmCacheKey("local:" + bare) : trackCacheKey("local:" + bare));
+    if(!hit) return false;
+    const blob = await hit.blob();
+    const { stM, storage } = fb;
+    p2pSetStatus(kind, "「" + bare + "」をアップロード中… 0%");
+    const task = stM.uploadBytesResumable(stM.ref(storage, cloudPath(kind, bare)), blob);
+    const ok = await new Promise((resolve)=>{
+      task.on("state_changed",
+        (s)=>{ if(s.totalBytes > 0) p2pSetStatus(kind, "「" + bare + "」をアップロード中… " + Math.floor(s.bytesTransferred / s.totalBytes * 100) + "%"); },
+        ()=>resolve(false),
+        ()=>resolve(true));
+    });
+    p2pSetStatus(kind, ok ? "「" + bare + "」をアップロードしました" : "「" + bare + "」のアップロードに失敗しました");
+    return ok;
+  }catch(_){
+    p2pSetStatus(kind, "「" + bare + "」のアップロードに失敗しました");
+    return false;
+  }
+}
+const cloudFetching = {}; // fileKey -> 進行中ダウンロード（重複防止）
+/* 端末内ファイルを Firebase Storage からダウンロードしてキャッシュに入れる */
+async function cloudFetchFile(kind, selectionName){
+  if(!fb || !user || !isLocalName(selectionName)) return false;
+  const bare = localBare(selectionName);
+  const key = p2pFileKey(kind, bare);
+  if(cloudFetching[key]) return cloudFetching[key];
+  const job = (async ()=>{
+    try{
+      p2pSetStatus(kind, "「" + bare + "」をダウンロード中…");
+      const { stM, storage } = fb;
+      const blob = await stM.getBlob(stM.ref(storage, cloudPath(kind, bare)));
+      const cc = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
+      await cc.put(kind === "vrm" ? vrmCacheKey(selectionName) : trackCacheKey(selectionName), new Response(blob));
+      p2pRegAdd(kind, bare, blob.size);
+      p2pSetStatus(kind, "「" + bare + "」を受信しました");
+      if(kind === "bgm"){ renderTrackSel(); }
+      else{
+        renderHoloModelSel(); updateHoloModelHint();
+        if(holoShowing && holoModel === selectionName) holoLoadModel(holoModel).catch(()=>{});
+      }
+      return true;
+    }catch(_){
+      p2pSetStatus(kind, "「" + bare + "」の受信に失敗しました");
+      return false;
+    }finally{
+      delete cloudFetching[key];
+    }
+  })();
+  cloudFetching[key] = job;
+  return job;
 }
 async function p2pRegisterLocalFile(kind, file){
   const bare = file.name;
@@ -1129,14 +1176,15 @@ async function p2pRegisterLocalFile(kind, file){
   if(fb && user){
     const { fsM, db } = fb;
     fsM.setDoc(fsM.doc(db, "users", user.uid, "p2pFiles", p2pFileKey(kind, bare)),
-      { kind: kind, name: bare, size: file.size, from: deviceId, fromName: deviceName || "端末", at: Date.now() }).catch(()=>{});
+      { kind: kind, name: bare, size: file.size, from: deviceId, fromName: deviceName || "端末", at: Date.now(), storagePath: cloudPath(kind, bare) }).catch(()=>{});
+    cloudUploadFile(kind, bare); // 本体はクラウドへ（進捗はステータスとログに出る）
   }
   if(kind === "bgm"){
     trackName = selName;
     localStorage.setItem(LS.track, trackName);
     if(fb && user){ const { fsM } = fb; const r = refs(); fsM.setDoc(r.settingsDoc, { trackName: trackName, trackUpdatedBy: deviceName || "端末", trackUpdatedAt: fsM.serverTimestamp() }, { merge: true }).catch(()=>{}); }
     renderTrackSel();
-    p2pSetStatus(kind, "「" + bare + "」を鳴動曲に設定しました。他の端末へはP2Pで送られます。");
+    p2pSetStatus(kind, "「" + bare + "」を鳴動曲に設定しました。他の端末へはクラウド経由で送られます。");
   } else {
     holoModel = selName;
     localStorage.setItem(LS.holoModel, holoModel);
@@ -1144,7 +1192,7 @@ async function p2pRegisterLocalFile(kind, file){
     if(fb && user && holoState && holoState.active){ const { fsM } = fb; const r = refs(); fsM.setDoc(r.holoStateDoc, { model: selName }, { merge: true }).catch(()=>{}); }
     renderHoloModelSel();
     updateHoloModelHint();
-    p2pSetStatus(kind, "「" + bare + "」をモデルに設定しました。他の端末へはP2Pで送られます。");
+    p2pSetStatus(kind, "「" + bare + "」をモデルに設定しました。他の端末へはクラウド経由で送られます。");
   }
 }
 $("bgmFileBtn").addEventListener("click", ()=> $("bgmFileInput").click());
@@ -1159,167 +1207,6 @@ $("vrmFileInput").addEventListener("change", (e)=>{
   e.target.value = "";
   if(f) p2pRegisterLocalFile("vrm", f);
 });
-function p2pIceQueue(pc, iceCol, session){
-  // リモート説明が入る前に届いたICE候補はキューに貯め、入った時点でまとめて流す（取りこぼすと接続できない）
-  const { fsM } = fb;
-  let remoteSet = false; const pending = [];
-  const unsub = fsM.onSnapshot(iceCol, (qs)=>{
-    qs.docChanges().forEach((ch)=>{
-      if(ch.type !== "added") return;
-      const d = ch.doc.data();
-      if(!d || d.by === deviceId || d.session !== session) return;
-      const cand = new RTCIceCandidate(d.cand);
-      if(remoteSet) pc.addIceCandidate(cand).catch(()=>{});
-      else pending.push(cand);
-    });
-  });
-  pc.onicecandidate = (ev)=>{ if(ev.candidate) fsM.addDoc(iceCol, { by: deviceId, session: session, cand: ev.candidate.toJSON() }).catch(()=>{}); };
-  return { unsub: unsub, markRemoteSet(){ remoteSet = true; for(const c of pending) pc.addIceCandidate(c).catch(()=>{}); pending.length = 0; } };
-}
-const p2pSendingTo = {};  // requesterId -> 送信中
-const p2pSentAt = {};     // fileKey+requesterId -> 送信完了時刻（再送の連打防止）
-const p2pMyOffers = {};   // fileKey -> 自分が提供しているファイルの情報
-async function p2pMaybeSend(fileKey, requesterId){
-  const offer = p2pMyOffers[fileKey];
-  if(!offer || p2pSendingTo[requesterId]) return;
-  const sentKey = fileKey + "@" + requesterId;
-  if(p2pSentAt[sentKey] && Date.now() - p2pSentAt[sentKey] < 60000) return;
-  p2pSendingTo[requesterId] = true;
-  let ok = false;
-  try{ ok = await p2pSendFile(offer, requesterId); }catch(_){}
-  delete p2pSendingTo[requesterId];
-  if(ok){ p2pSentAt[sentKey] = Date.now(); }
-  else{
-    // 失敗したらリクエストを取り下げ、相手の再リクエストを待つ
-    try{ const { fsM, db } = fb; await fsM.deleteDoc(fsM.doc(db, "users", user.uid, "p2pFiles", fileKey, "requests", requesterId)); }catch(_){}
-  }
-}
-async function p2pSendFile(offer, requesterId){
-  const { fsM, db } = fb;
-  const kind = offer.kind, bare = offer.name;
-  const c = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
-  const hit = await c.match(kind === "vrm" ? vrmCacheKey("local:" + bare) : trackCacheKey("local:" + bare));
-  if(!hit) return false;
-  const blob = await hit.blob();
-  const session = Date.now() + "_" + Math.floor(Math.random() * 1e6);
-  const pairKey = [deviceId, requesterId].sort().join("__");
-  const callDoc = fsM.doc(db, "users", user.uid, "p2pCalls", pairKey);
-  const iceCol = fsM.collection(db, "users", user.uid, "p2pCalls", pairKey, "ice");
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-  const ice = p2pIceQueue(pc, iceCol, session);
-  const dc = pc.createDataChannel("file");
-  dc.binaryType = "arraybuffer";
-  const done = new Promise((resolve)=>{
-    dc.onopen = async ()=>{
-      try{
-        p2pSetStatus(kind, "「" + bare + "」を送信中… 0%");
-        dc.send(JSON.stringify({ kind: kind, name: bare, size: blob.size, type: blob.type || "" }));
-        const CH = 16 * 1024; let off = 0;
-        while(off < blob.size){
-          if(dc.bufferedAmount > 1024 * 1024){ await new Promise(r=>setTimeout(r, 60)); continue; }
-          const buf = await blob.slice(off, off + CH).arrayBuffer();
-          dc.send(buf); off += buf.byteLength;
-          if(off % (CH * 32) < CH) p2pSetStatus(kind, "「" + bare + "」を送信中… " + Math.floor(off / blob.size * 100) + "%");
-        }
-        dc.send(JSON.stringify({ done: true }));
-        setTimeout(()=>resolve(true), 600);
-      }catch(_){ resolve(false); }
-    };
-    dc.onerror = ()=>resolve(false);
-    pc.oniceconnectionstatechange = ()=>{ if(pc.iceConnectionState === "failed") resolve(false); };
-    setTimeout(()=>resolve(false), 120000);
-  });
-  const offerDesc = await pc.createOffer();
-  await pc.setLocalDescription(offerDesc);
-  await fsM.setDoc(callDoc, { offer: { type: offerDesc.type, sdp: offerDesc.sdp }, answer: null, session: session, from: deviceId, to: requesterId, kind: kind, name: bare });
-  const unsubAns = fsM.onSnapshot(callDoc, async (snap)=>{
-    const d = snap.data();
-    if(!d || d.session !== session || !d.answer || pc.currentRemoteDescription) return;
-    try{ await pc.setRemoteDescription(new RTCSessionDescription(d.answer)); ice.markRemoteSet(); }catch(_){}
-  });
-  const ok = await done;
-  unsubAns(); ice.unsub();
-  try{ pc.close(); }catch(_){}
-  p2pSetStatus(kind, ok ? "「" + bare + "」を送信しました" : "「" + bare + "」の送信に失敗しました");
-  return ok;
-}
-const p2pRecvSessions = {}; // pairKey -> 処理中のセッション
-async function p2pMaybeReceive(pairKey, data){
-  if(p2pRecvSessions[pairKey] === data.session) return;
-  p2pRecvSessions[pairKey] = data.session;
-  const { fsM, db } = fb;
-  const session = data.session, kind = data.kind;
-  const callDoc = fsM.doc(db, "users", user.uid, "p2pCalls", pairKey);
-  const iceCol = fsM.collection(db, "users", user.uid, "p2pCalls", pairKey, "ice");
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-  const ice = p2pIceQueue(pc, iceCol, session);
-  pc.ondatachannel = (ev)=>{
-    const dc = ev.channel; dc.binaryType = "arraybuffer";
-    let meta = null; const chunks = []; let received = 0;
-    dc.onmessage = async (mev)=>{
-      if(typeof mev.data === "string"){
-        let msg = null; try{ msg = JSON.parse(mev.data); }catch(_){}
-        if(!msg) return;
-        if(msg.size){ meta = msg; p2pSetStatus(kind, "「" + msg.name + "」を受信中… 0%"); }
-        else if(msg.done && meta){
-          try{
-            const blob = new Blob(chunks, { type: meta.type || "application/octet-stream" });
-            const cc = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
-            await cc.put(kind === "vrm" ? vrmCacheKey("local:" + meta.name) : trackCacheKey("local:" + meta.name), new Response(blob));
-            p2pRegAdd(kind, meta.name, blob.size);
-            fsM.deleteDoc(fsM.doc(db, "users", user.uid, "p2pFiles", p2pFileKey(kind, meta.name), "requests", deviceId)).catch(()=>{});
-            p2pSetStatus(kind, "「" + meta.name + "」を受信しました");
-            if(kind === "bgm"){ renderTrackSel(); }
-            else{
-              renderHoloModelSel(); updateHoloModelHint();
-              if(holoShowing && holoModel === "local:" + meta.name) holoLoadModel(holoModel).catch(()=>{});
-            }
-          }catch(_){ p2pSetStatus(kind, "受信したファイルの保存に失敗しました"); }
-          try{ pc.close(); }catch(_){}
-        }
-      } else {
-        chunks.push(mev.data); received += mev.data.byteLength || 0;
-        if(meta && received % (16 * 1024 * 32) < 16 * 1024) p2pSetStatus(kind, "「" + meta.name + "」を受信中… " + Math.floor(received / meta.size * 100) + "%");
-      }
-    };
-  };
-  try{
-    await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
-    ice.markRemoteSet();
-    const ans = await pc.createAnswer();
-    await pc.setLocalDescription(ans);
-    await fsM.setDoc(callDoc, { answer: { type: ans.type, sdp: ans.sdp } }, { merge: true });
-  }catch(_){ ice.unsub(); }
-}
-let p2pWatchStarted = false;
-const p2pReqUnsubs = {};
-function p2pStartWatchers(){
-  if(p2pWatchStarted || !fb || !user) return;
-  p2pWatchStarted = true;
-  const { fsM, db } = fb; const r = refs();
-  // 送信側：自分が提供しているファイルへのリクエストを監視する
-  unsubs.push(fsM.onSnapshot(r.p2pFilesCol, (qs)=>{
-    const mine = {};
-    qs.forEach((d)=>{ const data = d.data(); if(data && data.from === deviceId && data.name) mine[d.id] = data; });
-    for(const key of Object.keys(mine)) p2pMyOffers[key] = mine[key];
-    for(const key of Object.keys(p2pMyOffers)){ if(!mine[key]) delete p2pMyOffers[key]; }
-    for(const key of Object.keys(mine)){
-      if(p2pReqUnsubs[key]) continue;
-      const col = fsM.collection(db, "users", user.uid, "p2pFiles", key, "requests");
-      p2pReqUnsubs[key] = fsM.onSnapshot(col, (rq)=>{
-        rq.forEach((rd)=>{ if(rd.id !== deviceId) p2pMaybeSend(key, rd.id); });
-      });
-    }
-    for(const key of Object.keys(p2pReqUnsubs)){
-      if(!mine[key]){ try{ p2pReqUnsubs[key](); }catch(_){} delete p2pReqUnsubs[key]; }
-    }
-  }));
-  // 受信側：自分宛ての接続を監視する
-  unsubs.push(fsM.onSnapshot(r.p2pCallsCol, (qs)=>{
-    qs.forEach((d)=>{ const data = d.data(); if(data && data.to === deviceId && data.offer && data.session) p2pMaybeReceive(d.id, data); });
-  }));
-}
-
 /* ---------- 鳴動 ---------- */
 function startRing(kind, label, timeText, fromText){
   if(ringing) return;
@@ -1348,8 +1235,6 @@ function refs(){
     holoStateDoc: fsM.doc(db, "users", uid, "state", "holo"),
     memoDoc: fsM.doc(db, "users", uid, "state", "memo"),
     settingsDoc: fsM.doc(db, "users", uid, "settings", "app"),
-    p2pFilesCol: fsM.collection(db, "users", uid, "p2pFiles"),
-    p2pCallsCol: fsM.collection(db, "users", uid, "p2pCalls"),
     devicesCol: fsM.collection(db, "users", uid, "devices"),
     pingDoc: fsM.doc(db, "users", uid, "meta", "ping"),
   };
@@ -1626,7 +1511,7 @@ async function onSignedIn(){
       memoRenderViews();
     }
   }));
-  p2pStartWatchers(); // 端末内ファイルのP2P同期（送信リクエスト監視＋受信待機）
+  // 端末内ファイルの同期はFirebase Storage経由（取得は必要なときに cloudFetchFile が行う）
   setInterval(schedulerTick, 250);
   schedulerTick();
 }
@@ -1977,10 +1862,9 @@ async function vrmCached(name){
 }
 async function downloadVrm(name){
   if(isLocalName(name)){
-    // 端末内ファイルはサーバーに無いので、持っている端末へP2P受信を依頼する
+    // 端末内ファイルは Firebase Storage から取得する
     if(await vrmCached(name)) return true;
-    p2pRequestFile("vrm", name);
-    return false;
+    return cloudFetchFile("vrm", name);
   }
   try{
     const url = vrmUrl(name);
@@ -1999,8 +1883,9 @@ async function updateHoloModelHint(){
   if(!holoModel){ h.textContent = "モデルを選ぶと各端末にダウンロードされます。未選択の場合は AliciaSolid.vrm を表示します。"; return; }
   if(isLocalName(holoModel)){
     if(await vrmCached(holoModel)){ h.textContent = "「"+localBare(holoModel)+"」はこの端末に保存済みです（端末内ファイル）。"; return; }
-    h.textContent = "「"+localBare(holoModel)+"」を他の端末からP2P受信を待っています…（指定した端末でアプリを開いてください）";
-    p2pRequestFile("vrm", holoModel);
+    h.textContent = "「"+localBare(holoModel)+"」をクラウドからダウンロード中…";
+    const okF = await cloudFetchFile("vrm", holoModel);
+    h.textContent = okF ? "「"+localBare(holoModel)+"」はこの端末に保存済みです（端末内ファイル）。" : "「"+localBare(holoModel)+"」のダウンロードに失敗しました。表示時に再試行します。";
     return;
   }
   if(await vrmCached(holoModel)){ h.textContent = "「"+holoModel+"」はこの端末にダウンロード済みです。"; return; }
@@ -2078,9 +1963,13 @@ async function holoLoadModel(name){
   holoSetStatus("モデル読み込み中… " + localBare(name));
   const url = await vrmBlobUrl(name);
   if(!url){
-    // 端末内ファイルがまだ届いていない：P2P受信を依頼して到着を待つ（届いたら自動で読み込む）
-    p2pRequestFile("vrm", name);
-    holoSetStatus("モデル「" + localBare(name) + "」を他の端末から受信中…");
+    // 端末内ファイルがまだ手元に無い：クラウドから取得して読み直す
+    if(isLocalName(name)){
+      holoSetStatus("モデル「" + localBare(name) + "」をダウンロード中…");
+      const okF = await cloudFetchFile("vrm", name);
+      if(okF) return holoLoadModel(name);
+    }
+    holoSetStatus("モデル「" + localBare(name) + "」を受信できませんでした");
     return;
   }
   const gltf = await h.vrmLoader.loadAsync(url);
