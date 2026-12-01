@@ -65,14 +65,14 @@ class MainActivity : AppCompatActivity() {
     private var settingsTimeRefresh: (() -> Unit)? = null
     private var settingsP2pStatus: ((String) -> Unit)? = null
 
-    // 端末内の音楽ファイルを選ぶランチャー（選んだ曲はP2P同期の提供元になる）
+    // 端末内の音楽ファイルを選ぶランチャー（選んだ曲はクラウド経由で他の端末へ送られる）
     private val pickBgmFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onLocalBgmPicked(uri)
     }
 
     private fun onLocalBgmPicked(uri: Uri) {
         lifecycleScope.launch {
-            val bare = withContext(Dispatchers.IO) { P2p.registerLocalFile(this@MainActivity, uri) }
+            val bare = withContext(Dispatchers.IO) { CloudFiles.registerLocalFile(this@MainActivity, uri) }
             if (bare == null) {
                 Toast.makeText(this@MainActivity, "ファイルを取り込めませんでした", Toast.LENGTH_LONG).show()
                 return@launch
@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
             settingsTrackRefresh?.invoke()
             Toast.makeText(
                 this@MainActivity,
-                "「$bare」を鳴動曲に設定しました。他の端末へはP2Pで送られます",
+                "「$bare」を鳴動曲に設定しました。他の端末へはクラウド経由で送られます",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -248,12 +248,11 @@ class MainActivity : AppCompatActivity() {
     private fun startMainListeners() {
         val uid = Repo.uid() ?: return
         val col = Repo.alarmsCol(uid) ?: return
-        // 端末内ファイルのP2P同期を開始（送信リクエスト監視＋受信待機）
-        P2p.start(this)
+        // 端末内ファイルのクラウド同期（Firebase Storage）を初期化
+        CloudFiles.init(this)
         // 共有メモの同期を開始
         MemoStore.start(this)
-        P2p.onStatus = { msg -> settingsP2pStatus?.invoke(msg) }
-        P2p.onTrackReceived = { settingsTrackRefresh?.invoke() }
+        CloudFiles.onStatus = { msg -> settingsP2pStatus?.invoke(msg) }
         alarmsReg?.remove()
         alarmsReg = col.addSnapshotListener { snap, _ ->
             if (snap == null) return@addSnapshotListener
@@ -292,10 +291,14 @@ class MainActivity : AppCompatActivity() {
             if (t != null && t != Prefs.trackName(this)) {
                 Prefs.setTrackName(this, t)
                 settingsTrackRefresh?.invoke()
-                // 指定された曲はこの端末にも用意しておく（サーバー曲はダウンロード、端末内ファイルはP2P受信を依頼）
+                // 指定された曲はこの端末にも用意しておく（サーバー曲・端末内ファイルともダウンロード）
                 if (t.isNotEmpty()) {
                     if (Bgm.isLocal(t)) {
-                        if (!Bgm.exists(this, t)) P2p.requestFile(this, t)
+                        if (!Bgm.exists(this, t)) {
+                            CloudFiles.downloadBgm(this, t.removePrefix("local:")) { ok ->
+                                if (ok) settingsTrackRefresh?.invoke()
+                            }
+                        }
                     } else {
                         lifecycleScope.launch { Bgm.ensureDownloaded(this@MainActivity, t) }
                     }
@@ -727,7 +730,7 @@ class MainActivity : AppCompatActivity() {
             dlg.trackHint.text = when {
                 t.isEmpty() -> "曲を指定すると各端末にダウンロードされ、鳴動時に再生されます。見つからない場合はビープ音になります。"
                 Bgm.isLocal(t) && Bgm.exists(this, t) -> "「${Bgm.bare(t)}」はこの端末に保存済みです（端末内ファイル）。"
-                Bgm.isLocal(t) -> "「${Bgm.bare(t)}」を他の端末からP2P受信を待っています…（指定した端末でアプリを開いてください）"
+                Bgm.isLocal(t) -> "「${Bgm.bare(t)}」をクラウドからダウンロード中…（終わると保存済みに変わります）"
                 Bgm.exists(this, t) -> "「$t」はこの端末にダウンロード済みです。"
                 else -> "「$t」はまだこの端末にありません。鳴動時はビープ音になります（アプリを開いた時／定期同期で自動ダウンロードします）。"
             }

@@ -104,7 +104,7 @@ object Bgm {
     suspend fun ensureDownloaded(ctx: Context, name: String): Boolean = withContext(Dispatchers.IO) {
         if (name.isEmpty()) return@withContext false
         if (exists(ctx, name)) return@withContext true
-        // 端末内ファイルはサーバーに無いのでダウンロードしない（P2P同期で届く）
+        // 端末内ファイルは曲サーバーに無いのでダウンロードしない（クラウド同期で届く）
         if (isLocal(name)) return@withContext false
         val tmp = File(dir(ctx), File(name).name + ".tmp")
         try {
