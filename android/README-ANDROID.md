@@ -62,6 +62,12 @@ PWA版（Firebase版）と**同じ Firebase プロジェクト（sync-alerm）�
 - 📋ログ画面（v2.4〜）：この端末のファイル転送状況・曲のダウンロード状況・エラーを最新200件まで記録します
 - ホログラム表示（v2.4〜）：🧍ボタンで全端末表示を開始し、他端末で始まったらアプリを開いている間は自動で表示します。描画はWebView（assets/holo.html、PWA版と同じthree-vrm構成）で、状態はPWA版と共通の state/holo を読み書きします。下部のボタンでこの端末の向き（正面/背面/右/左）を切り替えます。✕は全端末の表示を終了します。端末内ファイル（local:）のモデルはAndroidでは表示できません
 
+## 広告（AdMob・現在はテスト広告）
+
+- v2.8 からメイン画面の下部に AdMob のバナー広告を表示します（鳴動画面には出しません）。現在は Google 公式のテスト用ID（アプリID・広告ユニットIDとも）を使っているため、収益は発生しません。
+- 本番化の手順: AdMob にアプリを登録して自分のアプリIDと広告ユニットIDを取得し、`AndroidManifest.xml` の `com.google.android.gms.ads.APPLICATION_ID` と、`res/layout/activity_main.xml` の `ads:adUnitId` を差し替えるだけです。
+- 自分の端末で自分の本番広告をタップすると不正トラフィックと判定される恐れがあるため、本番化後も自分の広告はタップしないでください。
+
 ## ビルドの仕組み
 
 - GitHub Actions（`.github/workflows/android-build.yml`）が push のたびにデバッグAPKを自動ビルドします

@@ -27,6 +27,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInClient
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
@@ -134,6 +136,9 @@ class MainActivity : AppCompatActivity() {
         SyncWorker.enqueuePeriodic(this)
 
         LogStore.init(this)
+        // AdMob テストバナー（メイン画面の下部のみ。鳴動画面には出さない）
+        MobileAds.initialize(this) {}
+        binding.adView.loadAd(AdRequest.Builder().build())
         binding.settingsBtn.setOnClickListener { showSettingsDialog() }
         binding.memoBtn.setOnClickListener {
             startActivity(android.content.Intent(this, MemoActivity::class.java))

@@ -22,6 +22,11 @@
         android:theme="@style/Theme.SyncAlarm"
         android:supportsRtl="true">
 
+        <!-- AdMob（テスト用アプリID。本番化のときは自分のアプリIDに差し替える） -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-3940256099942544~3347511713" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
