@@ -114,13 +114,17 @@ object Bgm {
             conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
             if (tmp.length() > 0) {
                 tmp.renameTo(file(ctx, name))
-                exists(ctx, name)
+                val ok = exists(ctx, name)
+                if (ok) LogStore.add("読込", "曲「" + name + "」をダウンロードしました")
+                ok
             } else {
                 tmp.delete()
+                LogStore.add("エラー", "曲「" + name + "」のダウンロードに失敗しました")
                 false
             }
         } catch (e: Exception) {
             try { tmp.delete() } catch (e2: Exception) { }
+            LogStore.add("エラー", "曲「" + name + "」のダウンロードに失敗しました")
             false
         }
     }

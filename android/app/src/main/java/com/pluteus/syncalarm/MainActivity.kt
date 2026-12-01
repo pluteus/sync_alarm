@@ -58,6 +58,8 @@ class MainActivity : AppCompatActivity() {
     private var alarmsReg: ListenerRegistration? = null
     private var stateReg: ListenerRegistration? = null
     private var settingsReg: ListenerRegistration? = null
+    private var holoReg: ListenerRegistration? = null
+    private var mainResumed = false
     private var settingsSoundRefresh: (() -> Unit)? = null
     private var settingsTrackRefresh: (() -> Unit)? = null
     private var settingsTimeRefresh: (() -> Unit)? = null
@@ -131,6 +133,7 @@ class MainActivity : AppCompatActivity() {
 
         SyncWorker.enqueuePeriodic(this)
 
+        LogStore.init(this)
         binding.settingsBtn.setOnClickListener { showSettingsDialog() }
         binding.memoBtn.setOnClickListener {
             startActivity(android.content.Intent(this, MemoActivity::class.java))
@@ -138,6 +141,10 @@ class MainActivity : AppCompatActivity() {
         binding.kbdBtn.setOnClickListener {
             startActivity(android.content.Intent(this, KeyboardActivity::class.java))
         }
+        binding.logBtn.setOnClickListener {
+            startActivity(android.content.Intent(this, LogActivity::class.java))
+        }
+        binding.holoBtn.setOnClickListener { startHologram() }
         binding.addBtn.setOnClickListener { showAlarmDialog(null) }
         binding.addTimerBtn.setOnClickListener { showTimerDialog() }
         binding.testBtn.setOnClickListener {
@@ -204,6 +211,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        mainResumed = true
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         updatePermWarning()
@@ -211,7 +219,30 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        mainResumed = false
         handler.removeCallbacks(ticker)
+    }
+
+    /** ホログラム表示を全端末で開始する（PWA版の🧍と同じ state/holo 書き込み）。 */
+    private fun startHologram() {
+        val uid = Repo.uid() ?: return
+        lifecycleScope.launch {
+            val (model, anchor) = Repo.fetchHoloSettings(uid)
+            val pan = if (anchor == "head") 1.0 else 0.0
+            Repo.holoDoc(uid)?.set(
+                mapOf(
+                    "active" to true,
+                    "model" to (model ?: "AliciaSolid.vrm"),
+                    "motion" to null,
+                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan),
+                    "viewBy" to Prefs.deviceId(this@MainActivity),
+                    "startedBy" to Prefs.deviceName(this@MainActivity),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                com.google.firebase.firestore.SetOptions.merge()
+            )
+        }
+        startActivity(Intent(this, HoloActivity::class.java))
     }
 
     private fun startMainListeners() {
@@ -298,6 +329,16 @@ class MainActivity : AppCompatActivity() {
                 lastSyncRequestedAt = syncReq
             }
         }
+        // ホログラム表示が他端末で始まったら、この端末も表示する（アプリを開いている間だけ）
+        val hDoc = Repo.holoDoc(uid)
+        holoReg?.remove()
+        holoReg = hDoc?.addSnapshotListener { snap, _ ->
+            if (snap == null || !snap.exists()) return@addSnapshotListener
+            val active = snap.getBoolean("active") == true
+            if (active && mainResumed && !HoloActivity.isOpen) {
+                startActivity(Intent(this, HoloActivity::class.java))
+            }
+        }
         // 起動時にも一度補正しておく
         lifecycleScope.launch { TimeSync.calibrate(this@MainActivity, Prefs.timeServer(this@MainActivity)) }
         handler.removeCallbacks(heartbeat)
@@ -310,6 +351,7 @@ class MainActivity : AppCompatActivity() {
         timersReg?.remove(); timersReg = null
         stateReg?.remove(); stateReg = null
         settingsReg?.remove(); settingsReg = null
+        holoReg?.remove(); holoReg = null
         handler.removeCallbacks(heartbeat)
     }
 
@@ -335,7 +377,7 @@ class MainActivity : AppCompatActivity() {
         val now = TimeSync.now(this)
         // タイマーの残り時間を更新する
         for (t in timers) {
-            timerRemainViews[t.id]?.text = remainText(t.endsAtMs - now)
+            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) "⏸ 開始待ち" else remainText(t.endsAtMs - now)
         }
         binding.clockText.text = SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(now))
         binding.dateText.text = SimpleDateFormat("M月d日（E）", Locale.JAPAN).format(Date(now))
@@ -450,10 +492,27 @@ class MainActivity : AppCompatActivity() {
         val fmt = SimpleDateFormat("HH:mm", Locale.JAPAN)
         for (t in timers) {
             val row = ItemTimerBinding.inflate(LayoutInflater.from(this), container, false)
+            val standby = t.endsAtMs <= 0 // endsAtMs=0 は「開始待ち」（開始ボタンでスタート）
             row.labelText.text = t.label.ifEmpty { "タイマー" }
-            row.subText.text = t.durationText() + " のタイマー（" + fmt.format(Date(t.endsAtMs)) + " 終了）"
-            row.remainText.text = remainText(t.endsAtMs - TimeSync.now(this))
+            row.subText.text = if (standby) {
+                t.durationText() + " のタイマー（開始待ち）"
+            } else {
+                t.durationText() + " のタイマー（" + fmt.format(Date(t.endsAtMs)) + " 終了）"
+            }
+            row.remainText.text = if (standby) "⏸ 開始待ち" else remainText(t.endsAtMs - TimeSync.now(this))
             timerRemainViews[t.id] = row.remainText
+            if (standby) {
+                row.startBtn.visibility = View.VISIBLE
+                row.startBtn.setOnClickListener {
+                    val uid = Repo.uid() ?: return@setOnClickListener
+                    Repo.timersCol(uid)?.document(t.id)?.update(
+                        mapOf(
+                            "endsAtMs" to TimeSync.now(this) + t.durationMs,
+                            "startedBy" to Prefs.deviceName(this)
+                        )
+                    )
+                }
+            }
             row.editBtn.setOnClickListener { showTimerDialog(t) }
             row.deleteBtn.setOnClickListener {
                 AlertDialog.Builder(this)
@@ -520,7 +579,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(if (existing != null) "タイマーを編集" else "タイマーを追加")
             .setView(dlg.root)
-            .setPositiveButton(if (existing != null) "保存する" else "スタート") { _, _ ->
+            .setPositiveButton(if (existing != null) "保存する" else "追加する") { _, _ ->
                 val h = dlg.hoursPicker.value
                 val m = dlg.minutesPicker.value
                 val total = h * 3600000L + m * 60000L
@@ -532,8 +591,8 @@ class MainActivity : AppCompatActivity() {
                 // 今回の時間を「前回の設定」として覚える（次回のデフォルトになる。全端末で共有）
                 Prefs.setLastTimer(this@MainActivity, h, m)
                 lifecycleScope.launch { Repo.writeLastTimer(uid, h, m) }
-                // 編集は「保存した時点から数え直す」：終了予定時刻を張り替える（稼働中・終了後どちらでも編集できる）
-                val endsAt = TimeSync.now(this) + total
+                // 保存してもすぐには始めず「開始待ち」にする（開始ボタンでスタートする。稼働中・終了後どちらでも編集できる）
+                val endsAt = 0L
                 if (existing != null) {
                     Repo.timersCol(uid)?.document(existing.id)?.update(
                         mapOf(

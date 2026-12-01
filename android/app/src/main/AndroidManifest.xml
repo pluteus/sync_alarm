@@ -42,6 +42,15 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".LogActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".HoloActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false" />
+
+        <activity
             android:name=".RingActivity"
             android:exported="false"
             android:excludeFromRecents="true"

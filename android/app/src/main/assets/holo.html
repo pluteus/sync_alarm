@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ホログラム表示</title>
+<style>
+  html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
+  #wrap{position:fixed;inset:0}
+  canvas{display:block}
+  #status{position:fixed;left:12px;bottom:12px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js",
+  "@pixiv/three-vrm-animation": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3/lib/three-vrm-animation.module.js"
+} }
+</script>
+</head>
+<body>
+<div id="wrap"></div>
+<div id="status">読み込み中…</div>
+<script type="module">
+// 同期アラーム Android版のホログラム表示ページ（WebView内で動作）。
+// 描画まわりはPWA版と同じ計算。状態の読み書きはネイティブ側（AndroidHoloブリッジ）が
+// Firestore state/holo に対して行い、このページは表示とジェスチャーに専念する。
+const BASE = "https://pluteus.github.io/man_in_the_mirror/";
+const statusEl = document.getElementById("status");
+function setStatus(t){ statusEl.textContent = t || ""; }
+function blog(cat, msg){ try{ window.AndroidHolo && window.AndroidHolo.log(cat, msg); }catch(_){} }
+
+let S = null;              // ネイティブから渡される最新状態
+let offsetMs = 0;
+function nowSrv(){ return Date.now() + offsetMs; }
+
+let THREE, H = null, loadSeq = 0;
+let viewRotY = 0, viewZoom = 1, viewPan = 0, viewDirty = false, viewTimer = 0, dragging = false;
+let motionList = [], advanceBusy = false;
+
+async function ensureEngine(){
+  if(H) return H;
+  THREE = await import("three");
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const vrmM = await import("@pixiv/three-vrm");
+  const animM = await import("@pixiv/three-vrm-animation");
+  const renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 1);
+  document.getElementById("wrap").appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+  const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 4, 3); scene.add(key);
+  const fill = new THREE.DirectionalLight(0xaac4ff, 1.0); fill.position.set(-3, 2, -3); scene.add(fill);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+  const vrmLoader = new GLTFLoader();
+  vrmLoader.register((parser)=> new vrmM.VRMLoaderPlugin(parser));
+  const vrmaLoader = new GLTFLoader();
+  vrmaLoader.register((parser)=> new animM.VRMAnimationLoaderPlugin(parser));
+  H = { renderer, scene, camera, vrmLoader, vrmaLoader, vrmM, animM,
+        vrm:null, mixer:null, action:null, modelName:"", motionName:"", height:1.6,
+        clock:new THREE.Clock(false), visH:0 };
+  attachGestures(renderer.domElement);
+  return H;
+}
+function applyCamera(){
+  const h = H; if(!h) return;
+  const w = window.innerWidth, ht = window.innerHeight;
+  h.renderer.setSize(w, ht, false);
+  h.camera.aspect = w / ht;
+  const anchorY = viewPan * h.height;
+  const vfov = 32 * Math.PI / 180;
+  let dist = (h.height * 1.08) / Math.tan(vfov / 2);
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * h.camera.aspect);
+  dist = Math.max(dist, (h.height * 0.45) / Math.tan(hfov / 2));
+  dist /= viewZoom;
+  h.visH = 2 * dist * Math.tan(vfov / 2);
+  const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
+  const d = dirs[(S && S.position) || "front"] || dirs.front;
+  h.camera.position.set(d[0]*dist, anchorY, d[2]*dist);
+  h.camera.lookAt(0, anchorY, 0);
+  h.camera.updateProjectionMatrix();
+}
+function applyTransform(){
+  if(H && H.vrm) H.vrm.scene.rotation.y = viewRotY;
+  applyCamera();
+}
+async function loadMotionList(){
+  if(motionList.length) return;
+  try{
+    const res = await fetch(BASE + "vrma.txt", { cache:"no-cache" });
+    const text = await res.text();
+    motionList = text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean)
+      .map(l=> (l.split(",")[0] || "").trim()).filter(Boolean);
+  }catch(_){}
+}
+async function loadModel(name){
+  const h = await ensureEngine();
+  if(h.modelName === name && h.vrm){ applyCamera(); return; }
+  if(name.startsWith("local:")){
+    setStatus("端末内ファイルのモデルはAndroidでは表示できません");
+    blog("エラー", "端末内モデル「" + name.slice(6) + "」はAndroidでは表示できません");
+    return;
+  }
+  const seq = ++loadSeq;
+  setStatus("モデル読み込み中… " + name);
+  try{
+    const gltf = await h.vrmLoader.loadAsync(BASE + "vrm/" + encodeURIComponent(name));
+    if(seq !== loadSeq) return;
+    const vrm = gltf.userData.vrm;
+    if(!vrm) throw new Error("VRMとして読み込めませんでした");
+    if(h.vrm){ h.scene.remove(h.vrm.scene); try{ h.vrmM.VRMUtils.deepDispose(h.vrm.scene); }catch(_){} }
+    h.vrm = vrm; h.modelName = name; h.motionName = ""; h.action = null;
+    h.scene.add(vrm.scene);
+    const box = new THREE.Box3().setFromObject(vrm.scene);
+    h.height = Math.max(0.5, box.max.y - box.min.y);
+    h.mixer = new THREE.AnimationMixer(vrm.scene);
+    applyTransform();
+    blog("読込", "モデル「" + name + "」を読み込みました");
+    if(S && S.motion) await playMotion(S.motion, true);
+    setStatus("");
+  }catch(e){
+    setStatus("モデルの読み込みに失敗しました");
+    blog("エラー", "モデル「" + name + "」の読み込みに失敗しました");
+  }
+}
+async function playMotion(m, force){
+  const h = H; if(!h || !h.vrm || !m || !m.name) return;
+  if(h.motionName === m.name && h.action && !force){
+    const dur = h.action.getClip().duration;
+    if(dur > 0){
+      const phase = ((nowSrv() - (m.startedAtMs || nowSrv())) / 1000) % dur;
+      if(Math.abs(h.action.time - phase) > 0.35) h.action.time = phase;
+    }
+    return;
+  }
+  try{
+    const gltf = await h.vrmaLoader.loadAsync(BASE + "vrma/" + encodeURIComponent(m.name));
+    const anims = gltf.userData.vrmAnimations;
+    if(!anims || !anims.length) return;
+    const clip = h.animM.createVRMAnimationClip(anims[0], h.vrm);
+    if(h.action) h.action.stop();
+    const action = h.mixer.clipAction(clip);
+    action.reset();
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.enabled = true;
+    action.play();
+    if(clip.duration > 0) action.time = Math.max(0, ((nowSrv() - (m.startedAtMs || nowSrv())) / 1000) % clip.duration);
+    h.action = action; h.motionName = m.name;
+    setStatus("モーション：" + m.name.replace(/\.vrma$/i, ""));
+  }catch(_){
+    setStatus("モーション読込エラー：" + m.name);
+    blog("エラー", "モーション「" + m.name + "」の読み込みに失敗しました");
+  }
+}
+function writeMotion(name, startedAtMs, seq){
+  try{ window.AndroidHolo && window.AndroidHolo.writeMotion(JSON.stringify({ name:name, startedAtMs:startedAtMs, seq:seq })); }catch(_){}
+}
+async function pickInitialMotion(){
+  await loadMotionList();
+  if(!motionList.length || !S || S.motion) return;
+  const name = motionList[Math.floor(Math.random() * motionList.length)];
+  writeMotion(name, nowSrv(), 1);
+}
+async function advanceMotion(){
+  if(!S || !S.motion) return;
+  await loadMotionList();
+  if(motionList.length < 2) return;
+  let next = S.motion.name;
+  for(let i = 0; i < 6 && next === S.motion.name; i++){
+    next = motionList[Math.floor(Math.random() * motionList.length)];
+  }
+  if(next === S.motion.name) return;
+  const durMs = (H && H.action) ? H.action.getClip().duration * 1000 : 0;
+  const startedAtMs = durMs > 0 ? (S.motion.startedAtMs || nowSrv()) + durMs : nowSrv();
+  writeMotion(next, startedAtMs, (S.motion.seq || 0) + 1);
+}
+function loop(){
+  requestAnimationFrame(loop);
+  const h = H; if(!h) return;
+  const dt = Math.min(0.05, h.clock.getDelta());
+  if(h.mixer) h.mixer.update(dt);
+  if(h.vrm) h.vrm.update(dt);
+  if(S && S.motion && h.action){
+    const dur = h.action.getClip().duration;
+    if(dur > 0){
+      const elapsed = (nowSrv() - (S.motion.startedAtMs || nowSrv())) / 1000;
+      const phase = elapsed % dur;
+      if(Math.abs(h.action.time - phase) > 0.4) h.action.time = phase;
+      if(elapsed > dur + 0.12 && !advanceBusy){
+        advanceBusy = true;
+        advanceMotion().finally(()=>{ setTimeout(()=>{ advanceBusy = false; }, 1500); });
+      }
+    }
+  }
+  h.renderer.render(h.scene, h.camera);
+}
+function scheduleViewWrite(){
+  if(viewTimer) return;
+  viewTimer = setTimeout(()=>{
+    viewTimer = 0;
+    if(!viewDirty) return;
+    viewDirty = false;
+    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan })); }catch(_){}
+  }, 180);
+}
+function attachGestures(el){
+  const pointers = new Map();
+  let lastDist = 0;
+  el.addEventListener("pointerdown", (e)=>{
+    pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    dragging = true;
+    try{ el.setPointerCapture(e.pointerId); }catch(_){}
+  });
+  el.addEventListener("pointermove", (e)=>{
+    if(!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if(pointers.size === 1){
+      viewRotY += (e.clientX - prev.x) * 0.012;
+      if(H && H.height > 0){
+        const pxH = el.clientHeight || window.innerHeight;
+        const ratio = (H.visH || H.height * 2) / H.height;
+        viewPan = Math.min(1, Math.max(0, viewPan - ((e.clientY - prev.y) / pxH) * ratio));
+      }
+      viewDirty = true; applyTransform(); scheduleViewWrite();
+    } else if(pointers.size === 2){
+      const pts = [...pointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if(lastDist > 0 && d > 0){
+        viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
+        viewDirty = true; applyTransform(); scheduleViewWrite();
+      }
+      lastDist = d;
+    }
+  });
+  const end = (e)=>{
+    pointers.delete(e.pointerId);
+    if(pointers.size < 2) lastDist = 0;
+    if(pointers.size === 0){ dragging = false; if(viewDirty) scheduleViewWrite(); }
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+window.addEventListener("resize", ()=> applyCamera());
+
+window.HoloApp = {
+  setState(json){
+    try{ S = JSON.parse(json); }catch(_){ return; }
+    if(typeof S.offsetMs === "number") offsetMs = S.offsetMs;
+    (async ()=>{
+      const h = await ensureEngine();
+      if(!h.clock.running) h.clock.start();
+      if(S.applyView && S.view && !dragging){
+        if(typeof S.view.rotY === "number") viewRotY = S.view.rotY;
+        if(typeof S.view.zoom === "number") viewZoom = S.view.zoom;
+        if(typeof S.view.pan === "number") viewPan = Math.min(1, Math.max(0, S.view.pan));
+      }
+      applyTransform();
+      if(S.model) await loadModel(S.model);
+      if(S.motion) await playMotion(S.motion, false);
+      else pickInitialMotion();
+    })().catch((e)=>{ setStatus("表示の初期化に失敗しました"); blog("エラー", "ホログラム表示の初期化に失敗しました"); });
+  }
+};
+ensureEngine().then(()=>{ loop(); try{ window.AndroidHolo && window.AndroidHolo.ready(); }catch(_){} })
+  .catch(()=>{ setStatus("表示の初期化に失敗しました"); blog("エラー", "ホログラム表示の初期化に失敗しました"); });
+</script>
+</body>
+</html>

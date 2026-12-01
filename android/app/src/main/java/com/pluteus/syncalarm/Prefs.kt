@@ -14,6 +14,7 @@ object Prefs {
     private const val KEY_LOCAL_FILES = "localBgmFiles"
     private const val KEY_TIMER_H = "lastTimerHours"
     private const val KEY_TIMER_M = "lastTimerMinutes"
+    private const val KEY_HOLO_POS = "holoPosition"
     private const val KEY_TIME_OFFSET = "timeOffsetMs"
     private const val KEY_TIME_STATUS = "timeSyncStatus"
 
@@ -75,6 +76,13 @@ object Prefs {
 
     fun setLastTimer(ctx: Context, h: Int, m: Int) {
         sp(ctx).edit().putInt(KEY_TIMER_H, h).putInt(KEY_TIMER_M, m).apply()
+    }
+
+    /** ホログラム表示でこの端末が担当する向き（front/back/right/left、端末ごと）。 */
+    fun holoPosition(ctx: Context): String = sp(ctx).getString(KEY_HOLO_POS, null) ?: "front"
+
+    fun setHoloPosition(ctx: Context, pos: String) {
+        sp(ctx).edit().putString(KEY_HOLO_POS, pos).apply()
     }
 
     /** 時刻のずれ（正しい時刻 − 端末時刻、ミリ秒）。TimeSync.calibrate が更新する。 */

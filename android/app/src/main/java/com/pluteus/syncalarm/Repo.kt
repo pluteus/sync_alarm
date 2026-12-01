@@ -31,6 +31,17 @@ object Repo {
     fun memoDoc(uid: String): DocumentReference? =
         db()?.collection("users")?.document(uid)?.collection("state")?.document("memo")
 
+    /** ホログラム表示の状態（users/{uid}/state/holo）。PWA版と共通。 */
+    fun holoDoc(uid: String): DocumentReference? =
+        db()?.collection("users")?.document(uid)?.collection("state")?.document("holo")
+
+    /** 設定からホログラム用モデル名と頭足配置を読む（無ければ null）。 */
+    suspend fun fetchHoloSettings(uid: String): Pair<String?, String?> {
+        val d = settingsDoc(uid)?.get()?.await() ?: return null to null
+        if (!d.exists()) return null to null
+        return d.getString("holoModel") to d.getString("holoAnchor")
+    }
+
     fun devicesCol(uid: String): CollectionReference? =
         db()?.collection("users")?.document(uid)?.collection("devices")
 

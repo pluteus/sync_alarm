@@ -68,6 +68,8 @@ object P2p {
 
     private fun status(text: String) {
         mainHandler.post { onStatus?.invoke(text) }
+        // ログにも残す（進捗％は0%のときだけ）
+        if (!text.contains("中…") || text.contains("0%")) LogStore.add("転送", text)
     }
 
     fun start(ctx: Context) {
@@ -75,6 +77,7 @@ object P2p {
         if (Repo.uid() == null) return
         started = true
         appCtx = ctx.applicationContext
+        LogStore.init(ctx)
         ensureFactory()
         watchFiles()
         watchCalls()
