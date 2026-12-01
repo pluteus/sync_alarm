@@ -146,6 +146,7 @@
     <button id="kbdBtn" aria-label="共有キーボードを開く" title="共有キーボード（この端末だけ開く）">⌨️</button>
     <button id="holoBtn" aria-label="キャラクター表示" title="キャラクター表示（全端末）">🧍</button>
     <a id="helpBtn" href="about.html" aria-label="ヘルプを開く" title="ヘルプ">？</a>
+    <button id="logBtn" aria-label="ログを開く" title="ログ（転送・読み込み・エラー）">📋</button>
     <button id="settingsBtn" aria-label="設定を開く" title="設定">⚙️</button>
   </div>
 </div>
@@ -356,6 +357,19 @@
   </div>
 </div>
 
+<!-- ログオーバーレイ：開閉は端末ごと。この端末の転送・読み込み・エラーの記録 -->
+<div id="logOverlay">
+  <div class="ovl-head">
+    <div>
+      <div class="ttl">📋 ログ</div>
+      <div class="sub">転送・読み込み・エラー（この端末の記録、最新200件）</div>
+    </div>
+    <button id="logClearBtn">クリア</button>
+    <button class="ovl-close" id="logCloseBtn" aria-label="ログを閉じる">✕</button>
+  </div>
+  <div id="logList"></div>
+</div>
+
 <!-- ホログラム表示オーバーレイ -->
 <div id="holoOverlay">
   <div id="holoCanvasWrap"></div>
@@ -412,7 +426,7 @@
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (id)=>document.getElementById(id);
-const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText" };
+const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log" };
 let lastTimerH = 0, lastTimerM = 10; // タイマー追加時のデフォルト（前回設定した時間を全端末で共有）
 try{ const tl = JSON.parse(localStorage.getItem(LS.timerLast) || "null"); if(tl && Number.isFinite(tl.h) && Number.isFinite(tl.m)){ lastTimerH = tl.h; lastTimerM = tl.m; } }catch(_){}
 const DAYNAMES = ["日","月","火","水","木","金","土"];
@@ -645,10 +659,11 @@ async function downloadTrack(name){
     const c = await caches.open(BGM_CACHE);
     if(await c.match(url)) return true;
     const res = await fetch(url);
-    if(!res.ok) return false;
+    if(!res.ok){ ulog("エラー", "曲「" + name + "」のダウンロードに失敗しました"); return false; }
     await c.put(url, res);
+    ulog("読込", "曲「" + name + "」をダウンロードしました");
     return true;
-  }catch(_){ return false; }
+  }catch(_){ ulog("エラー", "曲「" + name + "」のダウンロードに失敗しました"); return false; }
 }
 async function loadBgmList(){
   try{
@@ -663,6 +678,7 @@ async function loadBgmList(){
     try{ localStorage.setItem(LS.bgmList, JSON.stringify(bgmEntries)); }catch(_){}
   }catch(_){
     // オフライン時は前回取得したリストを使う
+    ulog("エラー", "曲リストを取得できませんでした（保存済みのリストを使用します）");
     try{ bgmEntries = JSON.parse(localStorage.getItem(LS.bgmList) || "[]"); }catch(__){ bgmEntries = []; }
   }
   // 端末内にダウンロード済みの曲は、リストに無くても選べるようにする
@@ -725,6 +741,37 @@ function stopVibration(){
   if(navigator.vibrate) navigator.vibrate(0);
 }
 function stopSound(){ stopSoundOnly(); stopVibration(); }
+
+/* ---------- ログ（この端末の転送・読み込み・エラー記録、最新200件） ---------- */
+let ulogEntries = [];
+try{ ulogEntries = JSON.parse(localStorage.getItem(LS.log) || "[]"); }catch(_){ ulogEntries = []; }
+function ulog(cat, msg){
+  ulogEntries.push({ at: Date.now(), cat: cat, msg: String(msg) });
+  if(ulogEntries.length > 200) ulogEntries = ulogEntries.slice(-200);
+  try{ localStorage.setItem(LS.log, JSON.stringify(ulogEntries)); }catch(_){}
+  if($("logOverlay").classList.contains("show")) renderLog();
+}
+function renderLog(){
+  const el = $("logList");
+  if(!el) return;
+  if(!ulogEntries.length){ el.innerHTML = '<p class="sub">まだ記録はありません。</p>'; return; }
+  el.innerHTML = "";
+  const rows = ulogEntries.slice(-200).reverse();
+  for(const e of rows){
+    const row = document.createElement("div"); row.className = "log-row";
+    const t = document.createElement("span"); t.className = "log-time";
+    const d = new Date(e.at);
+    t.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+    const c = document.createElement("span"); c.className = "log-cat" + (e.cat === "エラー" ? " err" : "");
+    c.textContent = e.cat;
+    const m = document.createElement("span"); m.textContent = e.msg;
+    row.append(t, c, m);
+    el.appendChild(row);
+  }
+}
+$("logBtn").addEventListener("click", ()=>{ $("logOverlay").classList.add("show"); renderLog(); });
+$("logCloseBtn").addEventListener("click", ()=> $("logOverlay").classList.remove("show"));
+$("logClearBtn").addEventListener("click", ()=>{ ulogEntries = []; try{ localStorage.removeItem(LS.log); }catch(_){} renderLog(); });
 
 /* ---------- 共有メモ（全端末で同じテキストを編集する） ----------
    本文は users/{uid}/state/memo に保存し、全端末へ即時反映する。
@@ -1056,6 +1103,8 @@ function p2pFileKey(kind, bare){ return kind + "_" + String(bare).replace(/\//g,
 function p2pSetStatus(kind, text){
   const el = $(kind === "vrm" ? "p2pVrmStatus" : "p2pBgmStatus");
   if(el) el.textContent = text || "";
+  // 進捗％は0%のときだけ記録し、完了・失敗・開始はすべてログに残す
+  if(text && (!/中…/.test(text) || /0%/.test(text))) ulog("転送", text);
 }
 const p2pRequestedAt = {}; // fileKey -> 最後にリクエストした時刻（連打防止）
 async function p2pRequestFile(kind, selectionName){
@@ -1634,18 +1683,30 @@ function renderTimers(){
     const row = document.createElement("div"); row.className = "alarm";
     const tm = document.createElement("div"); tm.className = "time"; tm.id = "timerRemain-" + t.id;
     tm.style.fontSize = "24px";
-    tm.textContent = (t.endsAtMs - now) > 0 ? fmtRemain(t.endsAtMs - now) : "⏰ 終了";
+    const standby = !t.endsAtMs; // endsAtMs=0 は「開始待ち」（保存しても始まらず、開始ボタンで始まる）
+    tm.textContent = standby ? "⏸ 開始待ち" : ((t.endsAtMs - now) > 0 ? fmtRemain(t.endsAtMs - now) : "⏰ 終了");
     const meta = document.createElement("div"); meta.className = "meta";
     const lab = document.createElement("div"); lab.className = "label"; lab.textContent = t.label || "タイマー";
     const dys = document.createElement("div"); dys.className = "days";
-    dys.textContent = durationText(t.durationMs) + " のタイマー（" + fmtClock(t.endsAtMs||now).slice(0,5) + " 終了）";
+    dys.textContent = standby
+      ? durationText(t.durationMs) + " のタイマー（開始待ち）"
+      : durationText(t.durationMs) + " のタイマー（" + fmtClock(t.endsAtMs||now).slice(0,5) + " 終了）";
     meta.append(lab, dys);
     const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = "編集";
     edit.addEventListener("click", ()=> openTimerModal(t));
     const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = "削除";
     del.addEventListener("click", async ()=>{ if(!confirm("このタイマーを削除しますか？")) return;
       const { fsM, db } = fb; await fsM.deleteDoc(fsM.doc(db,"users",user.uid,"timers",t.id)); });
-    row.append(tm, meta, edit, del);
+    if(standby){
+      const start = document.createElement("button"); start.className = "iconbtn"; start.textContent = "開始";
+      start.addEventListener("click", async ()=>{
+        const { fsM, db } = fb;
+        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: nowSrv() + (t.durationMs || 0), startedBy: deviceName || "端末" });
+      });
+      row.append(tm, meta, start, edit, del);
+    } else {
+      row.append(tm, meta, edit, del);
+    }
     el.appendChild(row);
   }
 }
@@ -1719,10 +1780,10 @@ $("timerSaveBtn").addEventListener("click", async ()=>{
   const label = $("timerLabel").value.trim();
   const { fsM, db } = fb; const r = refs();
   if(editingTimerId){
-    // 編集は「保存した時点から数え直す」：終了予定時刻を張り替える（稼働中・終了後どちらでも編集できる）
-    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { label, hours:h, minutes:m, durationMs: total, endsAtMs: nowSrv()+total });
+    // 保存してもすぐには始めず「開始待ち」にする（開始ボタンでスタートする。稼働中・終了後どちらでも編集できる）
+    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { label, hours:h, minutes:m, durationMs: total, endsAtMs: 0 });
   } else {
-    await fsM.addDoc(r.timersCol, { label, hours:h, minutes:m, durationMs: total, endsAtMs: nowSrv()+total, createdBy: deviceName||"端末", createdAt: fsM.serverTimestamp() });
+    await fsM.addDoc(r.timersCol, { label, hours:h, minutes:m, durationMs: total, endsAtMs: 0, createdBy: deviceName||"端末", createdAt: fsM.serverTimestamp() });
   }
   // 今回の時間を「前回の設定」として覚える（次回のデフォルトになる。全端末で共有）
   lastTimerH = h; lastTimerM = m;
@@ -1926,10 +1987,11 @@ async function downloadVrm(name){
     const c = await caches.open(VRM_CACHE);
     if(await c.match(url)) return true;
     const res = await fetch(url);
-    if(!res.ok) return false;
+    if(!res.ok){ ulog("エラー", "モデル「" + name + "」のダウンロードに失敗しました"); return false; }
     await c.put(url, res);
+    ulog("読込", "モデル「" + name + "」をダウンロードしました");
     return true;
-  }catch(_){ return false; }
+  }catch(_){ ulog("エラー", "モデル「" + name + "」のダウンロードに失敗しました"); return false; }
 }
 async function updateHoloModelHint(){
   const h = $("holoModelHint");
