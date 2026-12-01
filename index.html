@@ -242,7 +242,7 @@
     <div class="row"><button id="bgmFileBtn">📁 端末内の音楽ファイルを指定</button></div>
     <input type="file" id="bgmFileInput" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" class="hidden">
     <p class="sub" id="p2pBgmStatus"></p>
-    <p class="sub">端末内の曲を指定すると、その曲が鳴動曲に選ばれ、クラウド（Firebase Storage）へアップロードされて他の端末へ送られます。</p>
+    <p class="sub">端末内の曲を指定すると、その曲が鳴動曲に選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
     <label>🕐 時刻サーバー（全端末で同期）</label>
     <select id="ntpSel">
       <option value="ntp.nict.jp">ntp.nict.jp</option>
@@ -292,7 +292,7 @@
     <div class="row"><button id="vrmFileBtn">📁 端末内のVRMファイルを指定</button></div>
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
-    <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウド（Firebase Storage）へアップロードされて他の端末へ送られます。</p>
+    <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
     <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）と再生モーションは全端末で同期し、モーションは自動で切り替わります。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
@@ -459,7 +459,7 @@ let lastSyncNonce = null;
 let bgmEntries = [];
 let musicAudio = null, musicUrl = null;
 function trackUrl(name){ return BGM_BASE + encodeURIComponent(name.normalize("NFC")); }
-// 端末内ファイル（Firebase Storageで同期する）：選択値は "local:ファイル名" の形で全端末に同期される
+// 端末内ファイル（Firestore分割保存で同期する）：選択値は "local:ファイル名" の形で全端末に同期される
 function isLocalName(n){ return typeof n === "string" && n.startsWith("local:"); }
 function localBare(n){ return isLocalName(n) ? n.slice(6) : n; }
 function trackCacheKey(name){ return isLocalName(name) ? "https://local.sync-alarm/bgm/" + encodeURIComponent(localBare(name).normalize("NFC")) : trackUrl(name); }
@@ -583,14 +583,13 @@ function closeTimerModal(){ editingTimerId = null; $("timerModal").classList.rem
 /* ---------- Firebase 初期化 ---------- */
 async function initFirebase(cfg){
   const base = "https://www.gstatic.com/firebasejs/10.12.5/";
-  const [appM, authM, fsM, stM] = await Promise.all([
-    import(base+"firebase-app.js"), import(base+"firebase-auth.js"), import(base+"firebase-firestore.js"), import(base+"firebase-storage.js")
+  const [appM, authM, fsM] = await Promise.all([
+    import(base+"firebase-app.js"), import(base+"firebase-auth.js"), import(base+"firebase-firestore.js")
   ]);
   const app = appM.initializeApp(cfg);
   const auth = authM.getAuth(app);
   const db = fsM.getFirestore(app);
-  const storage = stM.getStorage(app);
-  return { app, auth, db, authM, fsM, stM, storage };
+  return { app, auth, db, authM, fsM };
 }
 
 /* ---------- 音 ---------- */
@@ -650,7 +649,7 @@ async function trackCached(name){
 }
 async function downloadTrack(name){
   if(isLocalName(name)){
-    // 端末内ファイルは Firebase Storage から取得する
+    // 端末内ファイルはクラウド（Firestore分割保存）から取得する
     if(await trackCached(name)) return true;
     return cloudFetchFile("bgm", name);
   }
@@ -1091,9 +1090,9 @@ $("kbdLine").addEventListener("click", (e)=>{
 
 /* ---------- 端末内ファイルのクラウド同期（VRMモデル・鳴動曲） ----------
    端末で指定したファイルを、この端末のキャッシュに保存し、選択値 "local:名前" を全端末へ同期する。
-   ファイル本体は Firebase Storage の users/{uid}/files/{kind}/{名前} にアップロードされ、
-   持っていない端末はそこからダウンロードする（旧方式のP2P直接通信は廃止）。
-   p2pFiles/{fileKey} はファイルの登録簿として引き続き使う。 */
+   ファイル本体は Firestore の p2pFiles/{fileKey}/chunks/{番号} に 600KB ずつ Base64 分割保存され、
+   持っていない端末はそこから復元する（P2P直接通信・Firebase Storage は使わない）。
+   登録簿 p2pFiles/{fileKey} に {chunks, uploadId, type, size} が揃ったらダウンロード可能になる。 */
 function p2pRegLoad(){ try{ return JSON.parse(localStorage.getItem(LS.localFiles) || "{}"); }catch(_){ return {}; } }
 function p2pRegAdd(kind, bare, size){
   const reg = p2pRegLoad();
@@ -1108,8 +1107,23 @@ function p2pSetStatus(kind, text){
   // 進捗％は0%のときだけ記録し、完了・失敗・開始はすべてログに残す
   if(text && (!/中…/.test(text) || /0%/.test(text))) ulog("転送", text);
 }
-function cloudPath(kind, bare){ return "users/" + user.uid + "/files/" + kind + "/" + bare; }
-/* 指定した端末内ファイルを Firebase Storage へアップロードする */
+const CHUNK_SIZE = 600000; // 600KBずつ（Base64化しても1ドキュメントの上限1MiBに収まる）
+function b64encode(buf){
+  let bin = "";
+  const bytes = new Uint8Array(buf);
+  const STEP = 32768;
+  for(let i = 0; i < bytes.length; i += STEP){
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + STEP));
+  }
+  return btoa(bin);
+}
+function b64decode(b64){
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+/* 指定した端末内ファイルを Firestore へ分割アップロードする */
 async function cloudUploadFile(kind, bare){
   if(!fb || !user) return false;
   try{
@@ -1117,24 +1131,30 @@ async function cloudUploadFile(kind, bare){
     const hit = await c.match(kind === "vrm" ? vrmCacheKey("local:" + bare) : trackCacheKey("local:" + bare));
     if(!hit) return false;
     const blob = await hit.blob();
-    const { stM, storage } = fb;
+    const buf = await blob.arrayBuffer();
+    const { fsM, db } = fb;
+    const key = p2pFileKey(kind, bare);
+    const fileDoc = fsM.doc(db, "users", user.uid, "p2pFiles", key);
+    const chunksCol = fsM.collection(db, "users", user.uid, "p2pFiles", key, "chunks");
+    const uploadId = Date.now() + "_" + Math.floor(Math.random() * 1e6);
+    const total = Math.max(1, Math.ceil(buf.byteLength / CHUNK_SIZE));
     p2pSetStatus(kind, "「" + bare + "」をアップロード中… 0%");
-    const task = stM.uploadBytesResumable(stM.ref(storage, cloudPath(kind, bare)), blob);
-    const ok = await new Promise((resolve)=>{
-      task.on("state_changed",
-        (s)=>{ if(s.totalBytes > 0) p2pSetStatus(kind, "「" + bare + "」をアップロード中… " + Math.floor(s.bytesTransferred / s.totalBytes * 100) + "%"); },
-        ()=>resolve(false),
-        ()=>resolve(true));
-    });
-    p2pSetStatus(kind, ok ? "「" + bare + "」をアップロードしました" : "「" + bare + "」のアップロードに失敗しました");
-    return ok;
+    for(let i = 0; i < total; i++){
+      const part = buf.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+      await fsM.setDoc(fsM.doc(chunksCol, String(i)), { d: b64encode(part), u: uploadId });
+      p2pSetStatus(kind, "「" + bare + "」をアップロード中… " + Math.floor((i + 1) / total * 100) + "%");
+    }
+    // 分割が全部そろってから登録簿を更新する（途中状態を他端末が読まないように）
+    await fsM.setDoc(fileDoc, { chunks: total, chunkSize: CHUNK_SIZE, uploadId: uploadId, type: blob.type || "", size: buf.byteLength, uploadedAt: Date.now() }, { merge: true });
+    p2pSetStatus(kind, "「" + bare + "」をアップロードしました");
+    return true;
   }catch(_){
     p2pSetStatus(kind, "「" + bare + "」のアップロードに失敗しました");
     return false;
   }
 }
 const cloudFetching = {}; // fileKey -> 進行中ダウンロード（重複防止）
-/* 端末内ファイルを Firebase Storage からダウンロードしてキャッシュに入れる */
+/* 端末内ファイルを Firestore から復元してキャッシュに入れる */
 async function cloudFetchFile(kind, selectionName){
   if(!fb || !user || !isLocalName(selectionName)) return false;
   const bare = localBare(selectionName);
@@ -1142,9 +1162,29 @@ async function cloudFetchFile(kind, selectionName){
   if(cloudFetching[key]) return cloudFetching[key];
   const job = (async ()=>{
     try{
+      const { fsM, db } = fb;
+      const snap = await fsM.getDoc(fsM.doc(db, "users", user.uid, "p2pFiles", key));
+      const meta = snap.exists() ? snap.data() : null;
+      if(!meta || !meta.chunks){
+        p2pSetStatus(kind, "「" + bare + "」はまだアップロードされていません");
+        ulog("エラー", "「" + bare + "」はまだアップロードされていません（指定した端末でアップロードが終わるのを待ってください）");
+        return false;
+      }
       p2pSetStatus(kind, "「" + bare + "」をダウンロード中…");
-      const { stM, storage } = fb;
-      const blob = await stM.getBlob(stM.ref(storage, cloudPath(kind, bare)));
+      const chunksCol = fsM.collection(db, "users", user.uid, "p2pFiles", key, "chunks");
+      const parts = new Array(meta.chunks);
+      let idx = 0;
+      async function worker(){
+        while(idx < meta.chunks){
+          const i = idx++;
+          const cs = await fsM.getDoc(fsM.doc(chunksCol, String(i)));
+          const cd = cs.exists() ? cs.data() : null;
+          if(!cd || cd.u !== meta.uploadId || typeof cd.d !== "string") throw new Error("chunk");
+          parts[i] = b64decode(cd.d);
+        }
+      }
+      await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+      const blob = new Blob(parts, { type: meta.type || "application/octet-stream" });
       const cc = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
       await cc.put(kind === "vrm" ? vrmCacheKey(selectionName) : trackCacheKey(selectionName), new Response(blob));
       p2pRegAdd(kind, bare, blob.size);
@@ -1176,7 +1216,7 @@ async function p2pRegisterLocalFile(kind, file){
   if(fb && user){
     const { fsM, db } = fb;
     fsM.setDoc(fsM.doc(db, "users", user.uid, "p2pFiles", p2pFileKey(kind, bare)),
-      { kind: kind, name: bare, size: file.size, from: deviceId, fromName: deviceName || "端末", at: Date.now(), storagePath: cloudPath(kind, bare) }).catch(()=>{});
+      { kind: kind, name: bare, size: file.size, from: deviceId, fromName: deviceName || "端末", at: Date.now() }).catch(()=>{});
     cloudUploadFile(kind, bare); // 本体はクラウドへ（進捗はステータスとログに出る）
   }
   if(kind === "bgm"){
@@ -1511,7 +1551,7 @@ async function onSignedIn(){
       memoRenderViews();
     }
   }));
-  // 端末内ファイルの同期はFirebase Storage経由（取得は必要なときに cloudFetchFile が行う）
+  // 端末内ファイルの同期はクラウド（Firestore分割保存）経由（取得は必要なときに cloudFetchFile が行う）
   setInterval(schedulerTick, 250);
   schedulerTick();
 }
@@ -1862,7 +1902,7 @@ async function vrmCached(name){
 }
 async function downloadVrm(name){
   if(isLocalName(name)){
-    // 端末内ファイルは Firebase Storage から取得する
+    // 端末内ファイルはクラウド（Firestore分割保存）から取得する
     if(await vrmCached(name)) return true;
     return cloudFetchFile("vrm", name);
   }
