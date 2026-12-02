@@ -38,7 +38,12 @@
     border-radius:10px;padding:10px;width:100%}
   textarea{min-height:110px;font-size:12px;font-family:ui-monospace,monospace}
   label{font-size:12.5px;color:var(--muted);display:block;margin:8px 0 4px}
-  .alarm{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line)}
+  .alarm{display:block;padding:10px 4px;border-bottom:1px solid var(--line)}
+  .alarm-main{display:flex;align-items:center;gap:10px}
+  .alarm-detail{display:none;padding:10px 2px 2px}
+  .alarm.open .alarm-detail{display:block}
+  .alarm-detail .detail-text{font-size:12.5px;color:var(--muted);margin-bottom:8px}
+  .foldbtn{flex:none;padding:8px 10px;font-size:13px}
   .alarm:last-child{border-bottom:0}
   .alarm .time{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
   .alarm .meta{flex:1;min-width:0}
@@ -71,9 +76,17 @@
   #holoBtn{flex:none;width:44px;height:44px;padding:0;font-size:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
   #memoBtn,#kbdBtn{flex:none;width:44px;height:44px;padding:0;font-size:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
   /* 共有メモ・全画面キーボード・ログ（開閉は端末ごと） */
-  #memoOverlay,#kbdOverlay,#logOverlay{position:fixed;inset:0;background:var(--bg);z-index:55;display:none;flex-direction:column}
-  #memoOverlay.show,#kbdOverlay.show,#logOverlay.show{display:flex}
+  #memoOverlay,#kbdOverlay,#logOverlay,#storageOverlay{position:fixed;inset:0;background:var(--bg);z-index:55;display:none;flex-direction:column}
+  #memoOverlay.show,#kbdOverlay.show,#logOverlay.show,#storageOverlay.show{display:flex}
   #logList{flex:1;overflow-y:auto;margin:0 12px calc(12px + env(safe-area-inset-bottom));background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  #storageList{flex:1;overflow-y:auto;margin:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .storage-sec{font-size:14px;font-weight:700;margin:14px 0 6px}
+  .storage-sec:first-child{margin-top:0}
+  .storage-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
+  .storage-row .sname{flex:1;min-width:0;font-size:13.5px;word-break:break-all}
+  .storage-row .ssize{flex:none;font-size:12px;color:var(--muted)}
+  .storage-row .sbadge{flex:none;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:2px 6px}
+  #storageStatus{margin:10px 12px calc(12px + env(safe-area-inset-bottom));font-size:12.5px;color:var(--muted);min-height:16px}
   .ovl-head{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
   .ovl-head .ttl{font-weight:700;font-size:16px}
   .ovl-head .sub{flex:1}
@@ -143,6 +156,7 @@
     <button id="holoBtn" aria-label="キャラクター表示" title="キャラクター表示（全端末）">🧍</button>
     <a id="helpBtn" href="about.html" aria-label="ヘルプを開く" title="ヘルプ">？</a>
     <button id="logBtn" aria-label="ログを開く" title="ログ（転送・読み込み・エラー）">📋</button>
+    <button id="storageBtn" aria-label="ストレージを開く" title="ストレージ（ダウンロード済みファイルの管理）">💾</button>
     <button id="settingsBtn" aria-label="設定を開く" title="設定">⚙️</button>
   </div>
 </div>
@@ -366,6 +380,19 @@
   <div id="logList"></div>
 </div>
 
+<!-- ストレージオーバーレイ：開閉は端末ごと。ダウンロード済みファイルの削除・再アップロード -->
+<div id="storageOverlay">
+  <div class="ovl-head">
+    <div>
+      <div class="ttl">💾 ストレージ</div>
+      <div class="sub">この端末にダウンロード済みのファイル（削除と再アップロード）</div>
+    </div>
+    <button class="ovl-close" id="storageCloseBtn" aria-label="ストレージを閉じる">✕</button>
+  </div>
+  <div id="storageList"></div>
+  <p id="storageStatus"></p>
+</div>
+
 <!-- ホログラム表示オーバーレイ -->
 <div id="holoOverlay">
   <div id="holoCanvasWrap"></div>
@@ -422,7 +449,7 @@
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (id)=>document.getElementById(id);
-const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log" };
+const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log", fold:"syncAlarm.foldOpen" };
 let lastTimerH = 0, lastTimerM = 10; // タイマー追加時のデフォルト（前回設定した時間を全端末で共有）
 try{ const tl = JSON.parse(localStorage.getItem(LS.timerLast) || "null"); if(tl && Number.isFinite(tl.h) && Number.isFinite(tl.m)){ lastTimerH = tl.h; lastTimerM = tl.m; } }catch(_){}
 const DAYNAMES = ["日","月","火","水","木","金","土"];
@@ -467,6 +494,7 @@ const VRM_BASE = "https://pluteus.github.io/man_in_the_mirror/vrm/";
 const VRMA_LIST_URL = "https://pluteus.github.io/man_in_the_mirror/vrma.txt";
 const VRMA_BASE = "https://pluteus.github.io/man_in_the_mirror/vrma/";
 const VRM_CACHE = "sync-alarm-vrm-v1";
+const VRMA_CACHE = "sync-alarm-vrma-v1";
 let holoModel = localStorage.getItem(LS.holoModel) || "";
 let holoAnchor = localStorage.getItem(LS.holoAnchor) === "head" ? "head" : "feet"; // 全端末で同期
 let holoPosition = localStorage.getItem(LS.holoPos) || "front"; // この端末のみ（front/back/right/left）
@@ -771,6 +799,84 @@ function renderLog(){
     el.appendChild(row);
   }
 }
+/* ---------- ストレージ（この端末にダウンロード済みのファイル管理） ---------- */
+function fmtBytes(n){
+  if(!n && n !== 0) return "";
+  if(n >= 1024*1024) return (n/1024/1024).toFixed(1) + " MB";
+  if(n >= 1024) return (n/1024).toFixed(1) + " KB";
+  return n + " B";
+}
+async function renderStorage(){
+  const el = $("storageList");
+  el.innerHTML = '<p class="sub">読み込み中…</p>';
+  const sections = [
+    { cache: BGM_CACHE, kind: "bgm", title: "🎵 曲（BGM）" },
+    { cache: VRM_CACHE, kind: "vrm", title: "🧍 モデル（VRM）" },
+    { cache: VRMA_CACHE, kind: null, title: "💃 モーション（VRMA）" }
+  ];
+  el.innerHTML = "";
+  let any = false;
+  for(const sec of sections){
+    let items = [];
+    try{
+      const c = await caches.open(sec.cache);
+      const keys = await c.keys();
+      for(const req of keys){
+        const raw = decodeURIComponent((req.url.split("/").pop() || "").split("?")[0]);
+        if(!raw) continue;
+        const local = req.url.includes("local.sync-alarm");
+        let size = 0;
+        try{ const res = await c.match(req); if(res) size = (await res.blob()).size; }catch(_){}
+        items.push({ url: req.url, name: raw, local: local, size: size });
+      }
+    }catch(_){}
+    items.sort((x, y)=> x.name.localeCompare(y.name));
+    const head = document.createElement("div"); head.className = "storage-sec"; head.textContent = sec.title;
+    el.appendChild(head);
+    if(!items.length){
+      const p = document.createElement("p"); p.className = "sub"; p.textContent = "保存されているファイルはありません。";
+      el.appendChild(p);
+      continue;
+    }
+    any = true;
+    for(const it of items){
+      const row = document.createElement("div"); row.className = "storage-row";
+      const nm = document.createElement("span"); nm.className = "sname"; nm.textContent = it.name;
+      const sz = document.createElement("span"); sz.className = "ssize"; sz.textContent = fmtBytes(it.size);
+      row.append(nm, sz);
+      if(it.local){
+        const bd = document.createElement("span"); bd.className = "sbadge"; bd.textContent = "端末内";
+        row.append(bd);
+      }
+      if(sec.kind && it.local){
+        const up = document.createElement("button"); up.className = "iconbtn"; up.textContent = "再アップロード";
+        up.addEventListener("click", async ()=>{
+          $("storageStatus").textContent = "「" + it.name + "」をアップロード中…";
+          const ok = await cloudUploadFile(sec.kind, it.name);
+          $("storageStatus").textContent = ok ? "「" + it.name + "」をアップロードしました" : "「" + it.name + "」のアップロードに失敗しました";
+        });
+        row.append(up);
+      }
+      const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = "削除";
+      del.addEventListener("click", async ()=>{
+        if(!confirm("「" + it.name + "」をこの端末から削除しますか？")) return;
+        try{
+          const c = await caches.open(sec.cache);
+          await c.delete(it.url);
+          if(it.local && sec.kind) p2pRegRemove(sec.kind, it.name);
+          ulog("読込", "「" + it.name + "」をストレージから削除しました");
+          if(sec.kind === "bgm") loadBgmList();
+        }catch(_){}
+        renderStorage();
+      });
+      row.append(del);
+      el.appendChild(row);
+    }
+  }
+  if(!any) $("storageStatus").textContent = "";
+}
+$("storageBtn").addEventListener("click", ()=>{ $("storageOverlay").classList.add("show"); $("storageStatus").textContent = ""; renderStorage(); });
+$("storageCloseBtn").addEventListener("click", ()=> $("storageOverlay").classList.remove("show"));
 $("logBtn").addEventListener("click", ()=>{ $("logOverlay").classList.add("show"); renderLog(); });
 $("logCloseBtn").addEventListener("click", ()=> $("logOverlay").classList.remove("show"));
 $("logClearBtn").addEventListener("click", ()=>{ ulogEntries = []; try{ localStorage.removeItem(LS.log); }catch(_){} renderLog(); });
@@ -1118,6 +1224,11 @@ function p2pRegAdd(kind, bare, size){
   reg[kind][bare] = { size: size || 0, at: Date.now() };
   try{ localStorage.setItem(LS.localFiles, JSON.stringify(reg)); }catch(_){}
 }
+function p2pRegRemove(kind, bare){
+  const reg = p2pRegLoad();
+  if(reg[kind]) delete reg[kind][bare];
+  try{ localStorage.setItem(LS.localFiles, JSON.stringify(reg)); }catch(_){}
+}
 function p2pFileKey(kind, bare){ return kind + "_" + String(bare).replace(/\//g, "_"); }
 function p2pSetStatus(kind, text){
   const el = $(kind === "vrm" ? "p2pVrmStatus" : "p2pBgmStatus");
@@ -1422,7 +1533,7 @@ function schedulerTick(){
     if(!t.endsAtMs) continue;
     const remain = t.endsAtMs - now;
     const el = document.getElementById("timerRemain-" + t.id);
-    if(el) el.textContent = remain > 0 ? fmtRemain(remain) : "⏰ 終了";
+    if(el) el.textContent = "残 " + fmtRemainHM(remain);
     if(remain <= 0){
       const key = "timer:" + t.id + "@" + t.endsAtMs;
       if(!firedKeys()[key]){
@@ -1645,15 +1756,34 @@ async function onSignedIn(){
 }
 
 /* ---------- 描画 ---------- */
+/* ---------- 行の折りたたみ（開いている行だけ端末内に記憶する。既定は折りたたみ） ---------- */
+function foldOpenSet(){ try{ return new Set(JSON.parse(localStorage.getItem(LS.fold) || "[]")); }catch(_){ return new Set(); } }
+function setFoldOpen(key, open){
+  const s = foldOpenSet();
+  if(open) s.add(key); else s.delete(key);
+  try{ localStorage.setItem(LS.fold, JSON.stringify([...s])); }catch(_){}
+}
+function makeFoldBtn(row, key){
+  const btn = document.createElement("button"); btn.className = "foldbtn";
+  const sync = ()=>{ btn.textContent = row.classList.contains("open") ? "▾" : "▸"; };
+  btn.addEventListener("click", ()=>{
+    row.classList.toggle("open");
+    setFoldOpen(key, row.classList.contains("open"));
+    sync();
+  });
+  sync();
+  return btn;
+}
 function renderAlarms(){
   const el = $("alarmList");
   if(!alarms.length){ el.innerHTML = '<p class="sub">アラームはまだありません。「＋ アラームを追加」から追加してください。</p>'; return; }
   el.innerHTML = "";
+  const openSet = foldOpenSet();
   for(const a of alarms){
-    const row = document.createElement("div"); row.className = "alarm";
+    const row = document.createElement("div"); row.className = "alarm" + (openSet.has("a:" + a.id) ? " open" : "");
     const finished = (!a.days || !a.days.length) && !a.enabled && !!a.finishedAt; // 鳴り終わった一回のみアラーム
     const daysText = ((a.days && a.days.length)? a.days.slice().sort((x,y)=>x-y).map(d=>DAYNAMES[d]).join(" ") + " くり返し" : "一回のみ") + (finished ? "（終了）" : "");
-    row.innerHTML = "";
+    const main = document.createElement("div"); main.className = "alarm-main";
     const t = document.createElement("div"); t.className="time"; t.textContent = a.time;
     const meta = document.createElement("div"); meta.className="meta";
     const lab = document.createElement("div"); lab.className="label"; lab.textContent = a.label || "（ラベルなし）";
@@ -1667,12 +1797,17 @@ function renderAlarms(){
       await fsM.updateDoc(fsM.doc(db,"users",user.uid,"alarms",a.id), upd); });
     const sl = document.createElement("span"); sl.className="slider";
     sw.append(cb, sl);
+    main.append(t, meta, sw, makeFoldBtn(row, "a:" + a.id));
+    const detail = document.createElement("div"); detail.className = "alarm-detail";
+    const btnRow = document.createElement("div"); btnRow.className = "row"; btnRow.style.justifyContent = "flex-end";
     const edit = document.createElement("button"); edit.className="iconbtn"; edit.textContent = finished ? "再使用" : "編集";
     edit.addEventListener("click", ()=> openAlarmModal(a));
     const del = document.createElement("button"); del.className="iconbtn"; del.textContent="削除";
     del.addEventListener("click", async ()=>{ if(!confirm("このアラームを削除しますか？")) return;
       const { fsM, db } = fb; await fsM.deleteDoc(fsM.doc(db,"users",user.uid,"alarms",a.id)); });
-    row.append(t, meta, sw, edit, del);
+    btnRow.append(edit, del);
+    detail.append(btnRow);
+    row.append(main, detail);
     el.appendChild(row);
   }
 }
@@ -1680,6 +1815,11 @@ function fmtRemain(ms){
   const s = Math.ceil(ms/1000);
   const h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
   return h > 0 ? h + ":" + pad(m) + ":" + pad(ss) : m + ":" + pad(ss);
+}
+/* タイマー行の簡潔表記：残り時間を分単位（切り上げ）で H:MM にする */
+function fmtRemainHM(ms){
+  const totalMin = Math.max(0, Math.ceil(ms/60000));
+  return Math.floor(totalMin/60) + ":" + pad(totalMin%60);
 }
 function durationText(durationMs){
   const total = Number(durationMs) || 0;
@@ -1692,34 +1832,38 @@ function renderTimers(){
   if(!timers.length){ el.innerHTML = '<p class="sub">タイマーはありません。</p>'; return; }
   el.innerHTML = "";
   const now = nowSrv();
+  const openSet = foldOpenSet();
   for(const t of timers){
-    const row = document.createElement("div"); row.className = "alarm";
+    const row = document.createElement("div"); row.className = "alarm" + (openSet.has("t:" + t.id) ? " open" : "");
+    const main = document.createElement("div"); main.className = "alarm-main";
     const tm = document.createElement("div"); tm.className = "time"; tm.id = "timerRemain-" + t.id;
     tm.style.fontSize = "24px";
     const standby = !t.endsAtMs; // endsAtMs=0 は「開始待ち」（保存しても始まらず、開始ボタンで始まる）
-    tm.textContent = standby ? "⏸ 開始待ち" : ((t.endsAtMs - now) > 0 ? fmtRemain(t.endsAtMs - now) : "⏰ 終了");
-    const meta = document.createElement("div"); meta.className = "meta";
-    const lab = document.createElement("div"); lab.className = "label"; lab.textContent = t.label || "タイマー";
-    const dys = document.createElement("div"); dys.className = "days";
-    dys.textContent = standby
-      ? durationText(t.durationMs) + " のタイマー（開始待ち）"
-      : durationText(t.durationMs) + " のタイマー（" + fmtClock(t.endsAtMs||now).slice(0,5) + " 終了）";
-    meta.append(lab, dys);
+    // 行の表記は簡潔に：開始待ちは設定時間、実行中は「残 H:MM」
+    tm.textContent = standby ? durationText(t.durationMs) : ("残 " + fmtRemainHM(t.endsAtMs - now));
     const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = "編集";
     edit.addEventListener("click", ()=> openTimerModal(t));
     const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = "削除";
     del.addEventListener("click", async ()=>{ if(!confirm("このタイマーを削除しますか？")) return;
       const { fsM, db } = fb; await fsM.deleteDoc(fsM.doc(db,"users",user.uid,"timers",t.id)); });
+    main.append(tm);
     if(standby){
       const start = document.createElement("button"); start.className = "iconbtn"; start.textContent = "開始";
       start.addEventListener("click", async ()=>{
         const { fsM, db } = fb;
         await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: nowSrv() + (t.durationMs || 0), startedBy: deviceName || "端末" });
       });
-      row.append(tm, meta, start, edit, del);
-    } else {
-      row.append(tm, meta, edit, del);
+      main.append(start);
     }
+    main.append(edit, del, makeFoldBtn(row, "t:" + t.id));
+    const detail = document.createElement("div"); detail.className = "alarm-detail";
+    const dt = document.createElement("div"); dt.className = "detail-text";
+    dt.textContent = (t.label || "タイマー") + "：" + (standby
+      ? durationText(t.durationMs) + " のタイマー（開始待ち）"
+      : durationText(t.durationMs) + " のタイマー（" + fmtClock(t.endsAtMs||now).slice(0,5) + " 終了）")
+      + (t.createdBy ? "（作成：" + t.createdBy + "）" : "");
+    detail.append(dt);
+    row.append(main, detail);
     el.appendChild(row);
   }
 }
@@ -2116,13 +2260,28 @@ async function holoLoadModel(name){
   if(holoState && holoState.motion) await holoPlayMotion(holoState.motion, true);
   holoSetStatus("");
 }
-/* VRMAを読み込んで、現在のモデル用のアニメーションクリップを作る */
+/* VRMAを読み込んで、現在のモデル用のアニメーションクリップを作る（端末内にキャッシュする） */
 async function holoLoadClip(name){
   const h = H; if(!h || !h.vrm) return null;
-  const gltf = await h.vrmaLoader.loadAsync(vrmaUrl(name));
-  const anims = gltf.userData.vrmAnimations;
-  if(!anims || !anims.length) return null;
-  return h.animM.createVRMAnimationClip(anims[0], h.vrm);
+  const url = vrmaUrl(name);
+  let blob = null;
+  try{
+    const c = await caches.open(VRMA_CACHE);
+    const hit = await c.match(url);
+    if(hit) blob = await hit.blob();
+    else {
+      const res = await fetch(url);
+      if(res && res.ok){ c.put(url, res.clone()).catch(()=>{}); blob = await res.blob(); }
+    }
+  }catch(_){}
+  if(!blob) return null;
+  const objUrl = URL.createObjectURL(blob);
+  try{
+    const gltf = await h.vrmaLoader.loadAsync(objUrl);
+    const anims = gltf.userData.vrmAnimations;
+    if(!anims || !anims.length) return null;
+    return h.animM.createVRMAnimationClip(anims[0], h.vrm);
+  } finally { URL.revokeObjectURL(objUrl); }
 }
 function holoStartAction(clip, m){
   const h = H; if(!h || !h.vrm || !clip) return;
