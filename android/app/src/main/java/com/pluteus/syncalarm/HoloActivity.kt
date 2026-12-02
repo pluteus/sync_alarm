@@ -133,6 +133,35 @@ class HoloActivity : AppCompatActivity() {
             v.put("pan", (view["pan"] as? Number)?.toDouble() ?: 0.0)
             json.put("view", v)
         }
+        // 次モーション一斉切替用：準備要求・準備完了・表示中端末
+        val prep = data["prep"] as? Map<*, *>
+        if (prep != null) {
+            val p = JSONObject()
+            p.put("name", (prep["name"] as? String) ?: "")
+            p.put("seq", (prep["seq"] as? Number)?.toInt() ?: 0)
+            p.put("by", (prep["by"] as? String) ?: "")
+            p.put("atMs", (prep["atMs"] as? Number)?.toLong() ?: 0L)
+            json.put("prep", p)
+        } else {
+            json.put("prep", JSONObject.NULL)
+        }
+        val ready = data["ready"] as? Map<*, *>
+        val readyJson = JSONObject()
+        if (ready != null) {
+            for ((k, v) in ready) {
+                if (k is String && v is Number) readyJson.put(k, v.toInt())
+            }
+        }
+        json.put("ready", readyJson)
+        val viewers = data["viewers"] as? Map<*, *>
+        val viewersJson = JSONObject()
+        if (viewers != null) {
+            for ((k, v) in viewers) {
+                if (k is String && v is Number) viewersJson.put(k, v.toLong())
+            }
+        }
+        json.put("viewers", viewersJson)
+        json.put("deviceId", myId)
         json.put("applyView", applyView)
         json.put("offsetMs", Prefs.timeOffsetMs(this))
         json.put("position", Prefs.holoPosition(this))
@@ -199,6 +228,100 @@ class HoloActivity : AppCompatActivity() {
         @JavascriptInterface
         fun log(cat: String, msg: String) {
             LogStore.add(cat, msg)
+        }
+
+        private fun nowSrv(): Long =
+            System.currentTimeMillis() + Prefs.timeOffsetMs(this@HoloActivity)
+
+        /** 表示中端末としての生存通知（viewers）。 */
+        @JavascriptInterface
+        fun heartbeat() {
+            val uid = Repo.uid() ?: return
+            Repo.holoDoc(uid)?.set(
+                mapOf("viewers" to mapOf(Prefs.deviceId(this@HoloActivity) to nowSrv())),
+                SetOptions.merge()
+            )
+        }
+
+        /** 次モーションの準備完了を記録する（ready）。 */
+        @JavascriptInterface
+        fun writeReady(seq: Int) {
+            val uid = Repo.uid() ?: return
+            Repo.holoDoc(uid)?.set(
+                mapOf("ready" to mapOf(Prefs.deviceId(this@HoloActivity) to seq)),
+                SetOptions.merge()
+            )
+        }
+
+        /** 次モーションの準備要求（prep）。現在の次の seq のときだけ受け付ける。 */
+        @JavascriptInterface
+        fun writePrep(jsonStr: String) {
+            val uid = Repo.uid() ?: return
+            val doc = Repo.holoDoc(uid) ?: return
+            try {
+                val o = JSONObject(jsonStr)
+                val name = o.optString("name", "")
+                val seq = o.optInt("seq", 0)
+                if (name.isEmpty() || seq <= 0) return
+                doc.get().addOnSuccessListener { snap ->
+                    if (snap == null || !snap.exists()) return@addOnSuccessListener
+                    if (snap.getBoolean("active") != true) return@addOnSuccessListener
+                    val cur = snap.get("motion") as? Map<*, *>
+                    val curSeq = (cur?.get("seq") as? Number)?.toInt() ?: 0
+                    if (curSeq != seq - 1) return@addOnSuccessListener
+                    val curPrep = snap.get("prep") as? Map<*, *>
+                    val curPrepSeq = (curPrep?.get("seq") as? Number)?.toInt() ?: 0
+                    if (curPrepSeq > curSeq) return@addOnSuccessListener // 既に準備中
+                    doc.set(
+                        mapOf(
+                            "prep" to mapOf(
+                                "name" to name,
+                                "seq" to seq,
+                                "by" to Prefs.deviceId(this@HoloActivity),
+                                "atMs" to nowSrv()
+                            )
+                        ),
+                        SetOptions.merge()
+                    )
+                }
+            } catch (e: Exception) {
+            }
+        }
+
+        /** 全端末の準備がそろった時点で、開始時刻つきでモーションを確定する。 */
+        @JavascriptInterface
+        fun commitPrep(jsonStr: String) {
+            val uid = Repo.uid() ?: return
+            val doc = Repo.holoDoc(uid) ?: return
+            try {
+                val o = JSONObject(jsonStr)
+                val name = o.optString("name", "")
+                val seq = o.optInt("seq", 0)
+                val startedAtMs = o.optLong("startedAtMs", 0L)
+                if (name.isEmpty() || seq <= 0 || startedAtMs <= 0L) return
+                doc.get().addOnSuccessListener { snap ->
+                    if (snap == null || !snap.exists()) return@addOnSuccessListener
+                    if (snap.getBoolean("active") != true) return@addOnSuccessListener
+                    val curPrep = snap.get("prep") as? Map<*, *>
+                    val curPrepSeq = (curPrep?.get("seq") as? Number)?.toInt() ?: 0
+                    if (curPrepSeq != seq) return@addOnSuccessListener // 準備要求が変わっている
+                    val cur = snap.get("motion") as? Map<*, *>
+                    val curSeq = (cur?.get("seq") as? Number)?.toInt() ?: 0
+                    if (curSeq >= seq) return@addOnSuccessListener // 既に切り替わっている
+                    doc.set(
+                        mapOf(
+                            "motion" to mapOf(
+                                "name" to name,
+                                "startedAtMs" to startedAtMs,
+                                "seq" to seq
+                            ),
+                            "prep" to com.google.firebase.firestore.FieldValue.delete()
+                        ),
+                        SetOptions.merge()
+                    )
+                }
+            } catch (e: Exception) {
+            }
         }
     }
 

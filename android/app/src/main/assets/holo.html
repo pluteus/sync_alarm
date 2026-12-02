@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>ホログラム表示</title>
 <style>
-  html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
-  #wrap{position:fixed;inset:0}
-  canvas{display:block}
+  html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden;touch-action:none}
+  #wrap{position:fixed;inset:0;touch-action:none}
+  canvas{display:block;touch-action:none}
   #status{position:fixed;left:12px;bottom:12px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
 </style>
 <script type="importmap">
@@ -37,7 +37,12 @@ function nowSrv(){ return Date.now() + offsetMs; }
 
 let THREE, H = null, loadSeq = 0;
 let viewRotY = 0, viewZoom = 1, viewPan = 0, viewDirty = false, viewTimer = 0, dragging = false;
-let motionList = [], advanceBusy = false;
+let motionList = [];
+let playedSeq = 0;       // 再生中のモーションの seq
+let prepared = null;     // {name, seq, clip} 次モーションの先行読み込み済みクリップ
+let preparingSeq = 0;    // 先行読み込み中の prep.seq
+let pending = null;      // {name, seq, clip, startedAtMs} 開始時刻待ちの切替
+let commitBusy = false;
 
 async function ensureEngine(){
   if(H) return H;
@@ -112,6 +117,8 @@ async function loadModel(name){
     if(!vrm) throw new Error("VRMとして読み込めませんでした");
     if(h.vrm){ h.scene.remove(h.vrm.scene); try{ h.vrmM.VRMUtils.deepDispose(h.vrm.scene); }catch(_){} }
     h.vrm = vrm; h.modelName = name; h.motionName = ""; h.action = null;
+    // モデルが変わるとクリップは作り直しになるので、準備済み・切替待ちは破棄する
+    prepared = null; pending = null; preparingSeq = 0; playedSeq = 0;
     h.scene.add(vrm.scene);
     const box = new THREE.Box3().setFromObject(vrm.scene);
     h.height = Math.max(0.5, box.max.y - box.min.y);
@@ -125,9 +132,34 @@ async function loadModel(name){
     blog("エラー", "モデル「" + name + "」の読み込みに失敗しました");
   }
 }
+async function loadClip(name){
+  const h = H; if(!h || !h.vrm) return null;
+  const gltf = await h.vrmaLoader.loadAsync(BASE + "vrma/" + encodeURIComponent(name));
+  const anims = gltf.userData.vrmAnimations;
+  if(!anims || !anims.length) return null;
+  return h.animM.createVRMAnimationClip(anims[0], h.vrm);
+}
+function startAction(clip, m){
+  const h = H; if(!h || !h.vrm || !clip) return;
+  if(h.action) h.action.stop();
+  const action = h.mixer.clipAction(clip);
+  action.reset();
+  action.setLoop(THREE.LoopRepeat, Infinity);
+  action.enabled = true;
+  action.play();
+  if(clip.duration > 0) action.time = Math.max(0, ((nowSrv() - (m.startedAtMs || nowSrv())) / 1000) % clip.duration);
+  h.action = action; h.motionName = m.name; playedSeq = m.seq || 0;
+  setStatus("モーション：" + m.name.replace(/\.vrma$/i, ""));
+}
+function activatePending(){
+  if(!pending) return;
+  if(nowSrv() < pending.startedAtMs) return; // 開始時刻まで現在のモーションをループ再生
+  const p = pending; pending = null;
+  startAction(p.clip, { name:p.name, seq:p.seq, startedAtMs:p.startedAtMs });
+}
 async function playMotion(m, force){
   const h = H; if(!h || !h.vrm || !m || !m.name) return;
-  if(h.motionName === m.name && h.action && !force){
+  if(playedSeq === (m.seq || 0) && h.action && !force){
     const dur = h.action.getClip().duration;
     if(dur > 0){
       const phase = ((nowSrv() - (m.startedAtMs || nowSrv())) / 1000) % dur;
@@ -135,20 +167,17 @@ async function playMotion(m, force){
     }
     return;
   }
+  // 全端末で先行読み込み済みのモーションは、開始時刻まで待ってから一斉に切り替える
+  if(!force && prepared && prepared.name === m.name && prepared.seq === (m.seq || 0)){
+    pending = { name:m.name, seq:m.seq || 0, clip:prepared.clip, startedAtMs:m.startedAtMs || nowSrv() };
+    prepared = null;
+    activatePending();
+    return;
+  }
   try{
-    const gltf = await h.vrmaLoader.loadAsync(BASE + "vrma/" + encodeURIComponent(m.name));
-    const anims = gltf.userData.vrmAnimations;
-    if(!anims || !anims.length) return;
-    const clip = h.animM.createVRMAnimationClip(anims[0], h.vrm);
-    if(h.action) h.action.stop();
-    const action = h.mixer.clipAction(clip);
-    action.reset();
-    action.setLoop(THREE.LoopRepeat, Infinity);
-    action.enabled = true;
-    action.play();
-    if(clip.duration > 0) action.time = Math.max(0, ((nowSrv() - (m.startedAtMs || nowSrv())) / 1000) % clip.duration);
-    h.action = action; h.motionName = m.name;
-    setStatus("モーション：" + m.name.replace(/\.vrma$/i, ""));
+    const clip = await loadClip(m.name);
+    if(!clip) return;
+    startAction(clip, m);
   }catch(_){
     setStatus("モーション読込エラー：" + m.name);
     blog("エラー", "モーション「" + m.name + "」の読み込みに失敗しました");
@@ -163,8 +192,44 @@ async function pickInitialMotion(){
   const name = motionList[Math.floor(Math.random() * motionList.length)];
   writeMotion(name, nowSrv(), 1);
 }
-async function advanceMotion(){
-  if(!S || !S.motion) return;
+/* ---------- 次モーションの全端末一斉切替（PWA版と同じ手順） ---------- */
+function freshViewers(){
+  const now = nowSrv();
+  const v = (S && S.viewers) || {};
+  return Object.keys(v).filter(id => typeof v[id] === "number" && now - v[id] < 12000);
+}
+async function preloadPrep(prep){
+  if(preparingSeq === prep.seq || (prepared && prepared.seq === prep.seq)) return;
+  preparingSeq = prep.seq;
+  try{
+    const clip = await loadClip(prep.name);
+    if(clip && S && S.prep && S.prep.seq === prep.seq){
+      prepared = { name:prep.name, seq:prep.seq, clip };
+      try{ window.AndroidHolo && window.AndroidHolo.writeReady(prep.seq); }catch(_){}
+    }
+  }catch(_){}
+  if(preparingSeq === prep.seq) preparingSeq = 0;
+}
+function maybeCommitPrep(){
+  const s = S;
+  if(!s || !s.prep || commitBusy) return;
+  const prep = s.prep;
+  if(((s.motion && s.motion.seq) || 0) >= prep.seq) return;
+  const viewers = freshViewers();
+  const ready = s.ready || {};
+  const allReady = viewers.length > 0 && viewers.every(id => ready[id] === prep.seq);
+  const age = nowSrv() - (prep.atMs || 0);
+  const mine = prep.by === s.deviceId;
+  const byGone = !viewers.includes(prep.by);
+  const canCommit = (mine && (allReady || (age > 30000 && ready[s.deviceId] === prep.seq)))
+    || (!mine && byGone && age > 20000 && ready[s.deviceId] === prep.seq);
+  if(!canCommit) return;
+  commitBusy = true;
+  try{ window.AndroidHolo && window.AndroidHolo.commitPrep(JSON.stringify({ name:prep.name, seq:prep.seq, startedAtMs:nowSrv() + 2000 })); }catch(_){}
+  setTimeout(()=>{ commitBusy = false; }, 1000);
+}
+async function requestNext(){
+  if(!S || !S.motion || S.prep) return; // 準備中は受け付けない
   await loadMotionList();
   if(motionList.length < 2) return;
   let next = S.motion.name;
@@ -172,9 +237,9 @@ async function advanceMotion(){
     next = motionList[Math.floor(Math.random() * motionList.length)];
   }
   if(next === S.motion.name) return;
-  const durMs = (H && H.action) ? H.action.getClip().duration * 1000 : 0;
-  const startedAtMs = durMs > 0 ? (S.motion.startedAtMs || nowSrv()) + durMs : nowSrv();
-  writeMotion(next, startedAtMs, (S.motion.seq || 0) + 1);
+  const seq = (S.motion.seq || 0) + 1;
+  try{ window.AndroidHolo && window.AndroidHolo.writePrep(JSON.stringify({ name:next, seq:seq })); }catch(_){}
+  setStatus("次のモーション「" + next.replace(/\.vrma$/i, "") + "」を準備中…");
 }
 function loop(){
   requestAnimationFrame(loop);
@@ -182,18 +247,16 @@ function loop(){
   const dt = Math.min(0.05, h.clock.getDelta());
   if(h.mixer) h.mixer.update(dt);
   if(h.vrm) h.vrm.update(dt);
-  if(S && S.motion && h.action){
+  // 位相ずれ補正（ループ再生中も全端末で位相を揃える。自動切替はしない）
+  if(S && S.motion && h.action && !pending){
     const dur = h.action.getClip().duration;
     if(dur > 0){
-      const elapsed = (nowSrv() - (S.motion.startedAtMs || nowSrv())) / 1000;
-      const phase = elapsed % dur;
+      const phase = ((nowSrv() - (S.motion.startedAtMs || nowSrv())) / 1000) % dur;
       if(Math.abs(h.action.time - phase) > 0.4) h.action.time = phase;
-      if(elapsed > dur + 0.12 && !advanceBusy){
-        advanceBusy = true;
-        advanceMotion().finally(()=>{ setTimeout(()=>{ advanceBusy = false; }, 1500); });
-      }
     }
   }
+  activatePending();
+  maybeCommitPrep();
   h.renderer.render(h.scene, h.camera);
 }
 function scheduleViewWrite(){
@@ -208,7 +271,9 @@ function scheduleViewWrite(){
 function attachGestures(el){
   const pointers = new Map();
   let lastDist = 0;
+  let downAt = 0, downX = 0, downY = 0;
   el.addEventListener("pointerdown", (e)=>{
+    if(pointers.size === 0){ downAt = Date.now(); downX = e.clientX; downY = e.clientY; }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     dragging = true;
     try{ el.setPointerCapture(e.pointerId); }catch(_){}
@@ -236,6 +301,11 @@ function attachGestures(el){
     }
   });
   const end = (e)=>{
+    // タップ（短く・ほぼ動かさず・1本指）＝次のモーションへ
+    if(pointers.size === 1 && pointers.has(e.pointerId)
+      && Date.now() - downAt < 300 && Math.hypot(e.clientX - downX, e.clientY - downY) < 12){
+      requestNext();
+    }
     pointers.delete(e.pointerId);
     if(pointers.size < 2) lastDist = 0;
     if(pointers.size === 0){ dragging = false; if(viewDirty) scheduleViewWrite(); }
@@ -261,10 +331,25 @@ window.HoloApp = {
       if(S.model) await loadModel(S.model);
       if(S.motion) await playMotion(S.motion, false);
       else pickInitialMotion();
+      // 次モーションの準備：全端末で先行読み込みし、そろったら一斉に切り替える
+      if(S.prep && (S.prep.seq || 0) > ((S.motion && S.motion.seq) || 0)){
+        preloadPrep(S.prep);
+        const viewers = freshViewers();
+        const ready = S.ready || {};
+        const done = viewers.filter(id => ready[id] === S.prep.seq).length;
+        if(!pending) setStatus("次のモーション「" + String(S.prep.name).replace(/\.vrma$/i, "") + "」を準備中…（" + done + "/" + Math.max(viewers.length, 1) + "台）");
+        maybeCommitPrep();
+      }
     })().catch((e)=>{ setStatus("表示の初期化に失敗しました"); blog("エラー", "ホログラム表示の初期化に失敗しました"); });
   }
 };
-ensureEngine().then(()=>{ loop(); try{ window.AndroidHolo && window.AndroidHolo.ready(); }catch(_){} })
+ensureEngine().then(()=>{
+  loop();
+  try{ window.AndroidHolo && window.AndroidHolo.ready(); }catch(_){}
+  // 表示中端末として5秒ごとに生存を知らせる（次モーション一斉切替の準備待ち用）
+  try{ window.AndroidHolo && window.AndroidHolo.heartbeat(); }catch(_){}
+  setInterval(()=>{ try{ window.AndroidHolo && window.AndroidHolo.heartbeat(); }catch(_){} }, 5000);
+})
   .catch(()=>{ setStatus("表示の初期化に失敗しました"); blog("エラー", "ホログラム表示の初期化に失敗しました"); });
 </script>
 </body>

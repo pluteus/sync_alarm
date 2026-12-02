@@ -1,6 +1,8 @@
 package com.pluteus.syncalarm
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.appcompat.app.AppCompatActivity
 import com.pluteus.syncalarm.databinding.ActivityLogBinding
 import java.text.SimpleDateFormat
@@ -11,6 +13,14 @@ import java.util.Locale
 class LogActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLogBinding
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastCount = -1
+    private val refresher = object : Runnable {
+        override fun run() {
+            if (LogStore.entries().size != lastCount) render()
+            handler.postDelayed(this, 1000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,8 +35,19 @@ class LogActivity : AppCompatActivity() {
         render()
     }
 
+    override fun onResume() {
+        super.onResume()
+        handler.post(refresher) // 開いている間は1秒ごとに最新化する
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refresher)
+        super.onPause()
+    }
+
     private fun render() {
         val entries = LogStore.entries()
+        lastCount = entries.size
         if (entries.isEmpty()) {
             binding.logText.text = "まだ記録はありません。"
             return

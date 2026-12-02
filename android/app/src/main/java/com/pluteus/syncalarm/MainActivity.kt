@@ -241,6 +241,7 @@ class MainActivity : AppCompatActivity() {
                     "active" to true,
                     "model" to (model ?: "AliciaSolid.vrm"),
                     "motion" to null,
+                    "prep" to null,
                     "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan),
                     "viewBy" to Prefs.deviceId(this@MainActivity),
                     "startedBy" to Prefs.deviceName(this@MainActivity),
