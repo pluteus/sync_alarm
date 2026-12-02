@@ -12,6 +12,7 @@ object Prefs {
     private const val KEY_TRACK = "trackName"
     private const val KEY_TIME_SERVER = "timeServer"
     private const val KEY_LOCAL_FILES = "localBgmFiles"
+    private const val KEY_FOLD_OPEN = "foldOpen"
     private const val KEY_TIMER_H = "lastTimerHours"
     private const val KEY_TIMER_M = "lastTimerMinutes"
     private const val KEY_HOLO_POS = "holoPosition"
@@ -59,6 +60,22 @@ object Prefs {
         val next = localFiles(ctx).toMutableSet()
         next.add(bareName)
         sp(ctx).edit().putStringSet(KEY_LOCAL_FILES, next).apply()
+    }
+
+    fun removeLocalFile(ctx: Context, bareName: String) {
+        val next = localFiles(ctx).toMutableSet()
+        next.remove(bareName)
+        sp(ctx).edit().putStringSet(KEY_LOCAL_FILES, next).apply()
+    }
+
+    /** 折りたたみ行で「開いている」行のキー（"a:<id>" / "t:<id>"）。既定は全て折りたたみ。 */
+    fun foldOpen(ctx: Context): Set<String> =
+        sp(ctx).getStringSet(KEY_FOLD_OPEN, emptySet()) ?: emptySet()
+
+    fun setFoldOpen(ctx: Context, key: String, open: Boolean) {
+        val next = foldOpen(ctx).toMutableSet()
+        if (open) next.add(key) else next.remove(key)
+        sp(ctx).edit().putStringSet(KEY_FOLD_OPEN, next).apply()
     }
 
     /** 時刻サーバー（全端末で同期する設定の端末側キャッシュ）。 */

@@ -134,6 +134,11 @@ object CloudFiles {
     }
 
     /** 端末内ファイルをクラウドから復元する（既にあれば何もしない）。 */
+    /** ストレージ画面からの手動再アップロード。 */
+    fun reupload(ctx: Context, bare: String) {
+        scope.launch { uploadInternal(ctx, bare) }
+    }
+
     fun downloadBgm(ctx: Context, bare: String, onDone: (Boolean) -> Unit = {}) {
         if (Bgm.exists(ctx, "local:$bare")) {
             onDone(true)

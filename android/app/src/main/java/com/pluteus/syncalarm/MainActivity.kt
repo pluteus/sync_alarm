@@ -148,6 +148,9 @@ class MainActivity : AppCompatActivity() {
         binding.kbdBtn.setOnClickListener {
             startActivity(android.content.Intent(this, KeyboardActivity::class.java))
         }
+        binding.storageBtn.setOnClickListener {
+            startActivity(Intent(this, StorageActivity::class.java))
+        }
         binding.logBtn.setOnClickListener {
             startActivity(android.content.Intent(this, LogActivity::class.java))
         }
@@ -404,7 +407,7 @@ class MainActivity : AppCompatActivity() {
         val now = TimeSync.now(this)
         // タイマーの残り時間を更新する
         for (t in timers) {
-            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) "⏸ 開始待ち" else remainText(t.endsAtMs - now)
+            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) t.durationText() else "残 " + remainHMText(t.endsAtMs - now)
         }
         binding.clockText.text = SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(now))
         binding.dateText.text = SimpleDateFormat("M月d日（E）", Locale.JAPAN).format(Date(now))
@@ -489,18 +492,30 @@ class MainActivity : AppCompatActivity() {
                     .setNegativeButton("キャンセル", null)
                     .show()
             }
+            // 折りたたみ（既定は閉。開閉は端末内に記憶する）
+            val foldKey = "a:" + a.id
+            fun syncFold() {
+                val open = row.detailLayout.visibility == View.VISIBLE
+                row.foldBtn.text = if (open) "▾" else "▸"
+            }
+            row.detailLayout.visibility =
+                if (Prefs.foldOpen(this).contains(foldKey)) View.VISIBLE else View.GONE
+            syncFold()
+            row.foldBtn.setOnClickListener {
+                val open = row.detailLayout.visibility != View.VISIBLE
+                row.detailLayout.visibility = if (open) View.VISIBLE else View.GONE
+                Prefs.setFoldOpen(this, foldKey, open)
+                syncFold()
+            }
             container.addView(row.root)
         }
     }
 
     /** アラーム追加/編集ダイアログ（PWA版モーダルと同項目：時刻・ラベル・繰り返し）。 */
-    private fun remainText(remainMs: Long): String {
-        if (remainMs <= 0) return "⏰ 終了"
-        val s = remainMs / 1000
-        val h = s / 3600
-        val m = s % 3600 / 60
-        val ss = s % 60
-        return if (h > 0) "%d:%02d:%02d".format(h, m, ss) else "%d:%02d".format(m, ss)
+    /** タイマー行の簡潔表記：残り時間を分単位（切り上げ）で H:MM にする。 */
+    private fun remainHMText(remainMs: Long): String {
+        val totalMin = maxOf(0L, (remainMs + 59999) / 60000)
+        return "%d:%02d".format(totalMin / 60, totalMin % 60)
     }
 
     private fun renderTimers() {
@@ -526,7 +541,8 @@ class MainActivity : AppCompatActivity() {
             } else {
                 t.durationText() + " のタイマー（" + fmt.format(Date(t.endsAtMs)) + " 終了）"
             }
-            row.remainText.text = if (standby) "⏸ 開始待ち" else remainText(t.endsAtMs - TimeSync.now(this))
+            // 行の表記は簡潔に：開始待ちは設定時間、実行中は「残 H:MM」
+            row.remainText.text = if (standby) t.durationText() else "残 " + remainHMText(t.endsAtMs - TimeSync.now(this))
             timerRemainViews[t.id] = row.remainText
             if (standby) {
                 row.startBtn.visibility = View.VISIBLE
@@ -550,6 +566,21 @@ class MainActivity : AppCompatActivity() {
                     }
                     .setNegativeButton("キャンセル", null)
                     .show()
+            }
+            // 折りたたみ（既定は閉。開閉は端末内に記憶する）
+            val foldKey = "t:" + t.id
+            fun syncFold() {
+                val open = row.detailLayout.visibility == View.VISIBLE
+                row.foldBtn.text = if (open) "▾" else "▸"
+            }
+            row.detailLayout.visibility =
+                if (Prefs.foldOpen(this).contains(foldKey)) View.VISIBLE else View.GONE
+            syncFold()
+            row.foldBtn.setOnClickListener {
+                val open = row.detailLayout.visibility != View.VISIBLE
+                row.detailLayout.visibility = if (open) View.VISIBLE else View.GONE
+                Prefs.setFoldOpen(this, foldKey, open)
+                syncFold()
             }
             container.addView(row.root)
         }

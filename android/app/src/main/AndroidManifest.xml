@@ -51,6 +51,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".StorageActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".HoloActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false" />
