@@ -717,7 +717,7 @@ async function updateTrackHint(){
     if(await trackCached(trackName)){ h.textContent = "「"+localBare(trackName)+"」はこの端末に保存済みです（端末内ファイル）。"; return; }
     h.textContent = "「"+localBare(trackName)+"」をクラウドからダウンロード中…";
     const okF = await cloudFetchFile("bgm", trackName);
-    h.textContent = okF ? "「"+localBare(trackName)+"」はこの端末に保存済みです（端末内ファイル）。" : "「"+localBare(trackName)+"」のダウンロードに失敗しました。鳴動時はビープ音になります。";
+    h.textContent = okF ? "「"+localBare(trackName)+"」はこの端末に保存済みです（端末内ファイル）。" : (cloudIsWaiting("bgm", trackName) ? "「"+localBare(trackName)+"」は相手端末のアップロード待ちです（終わると自動で受信します）。" : "「"+localBare(trackName)+"」のダウンロードに失敗しました。鳴動時はビープ音になります。");
     return;
   }
   if(await trackCached(trackName)){ h.textContent = "「"+trackName+"」はこの端末にダウンロード済みです。"; return; }
@@ -779,6 +779,7 @@ let memoLastSent = memoStr; // 最後に送受信した内容（エコー判定�
 let memoWriteTimer = 0;
 let memoLastSentCaret = memoCaretPos; // 最後に送受信したキャレット位置
 let memoCaretTimer = 0;
+let memoLastLocalCaretAt = 0; // この端末で最後にキャレットを動かした時刻（リモート適用の競合回避用）
 function memoSetSyncState(t){ const el = $("memoSyncState"); if(el) el.textContent = t || ""; }
 function memoSaveLocal(){ try{ localStorage.setItem(LS.memo, memoStr); }catch(_){} }
 function memoScheduleWrite(){
@@ -802,12 +803,14 @@ async function memoFlushWrite(){
   }catch(_){ memoSetSyncState("同期できませんでした"); }
 }
 function memoApplyRemote(text, caret){
+  const prevCaret = memoCaretPos;
   memoStr = text;
   memoLastSent = text;
   memoDirty = false;
   if(typeof caret === "number"){
     memoCaretPos = Math.max(0, Math.min(caret, memoStr.length));
     memoLastSentCaret = memoCaretPos;
+    if(memoCaretPos !== prevCaret) ulog("メモ", "キャレットを受信しました（位置 " + memoCaretPos + "）");
   } else {
     memoCaretPos = Math.min(memoCaretPos, memoStr.length);
   }
@@ -818,6 +821,7 @@ function memoApplyRemote(text, caret){
 /* キャレット位置だけを移動して同期する（タップやカーソル移動用） */
 function memoSetCaret(pos){
   memoCaretPos = Math.max(0, Math.min(pos, memoStr.length));
+  memoLastLocalCaretAt = Date.now();
   memoRenderViews();
   if(memoCaretPos === memoLastSentCaret) return;
   if(memoCaretTimer) clearTimeout(memoCaretTimer);
@@ -829,12 +833,14 @@ function memoSetCaret(pos){
       const c = memoCaretPos;
       await fsM.setDoc(r.memoDoc, { caret: c, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
       memoLastSentCaret = c;
+      ulog("メモ", "キャレットを送信しました（位置 " + c + "）");
     }catch(_){}
   }, 250);
 }
 function memoSetLocal(newText, newCaret){
   memoStr = newText;
   memoCaretPos = Math.max(0, Math.min(newCaret, memoStr.length));
+  memoLastLocalCaretAt = Date.now();
   memoSaveLocal();
   memoRenderViews();
   memoScheduleWrite();
@@ -851,7 +857,8 @@ function memoRenderViews(){
   }
   if($("kbdOverlay").classList.contains("show")){
     renderKbdLine();
-    if(kbdMode === "os" && document.activeElement !== $("kbdOsInput")) syncOsInput(false);
+    // OS入力欄にフォーカスがあっても、この端末で操作していない間はリモートのキャレット・行を反映する
+    if(kbdMode === "os" && (document.activeElement !== $("kbdOsInput") || Date.now() - memoLastLocalCaretAt > 1000)) syncOsInput(false);
   }
 }
 /* メモ画面（キーボードなし・タッチジェスチャー：スクロール＋ピンチで文字サイズ） */
@@ -1119,9 +1126,13 @@ function b64decode(b64){
   for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
+const cloudUploading = {}; // fileKey -> アップロード中（重複防止）
 /* 指定した端末内ファイルを Firestore へ分割アップロードする */
 async function cloudUploadFile(kind, bare){
   if(!fb || !user) return false;
+  const key = p2pFileKey(kind, bare);
+  if(cloudUploading[key]) return false;
+  cloudUploading[key] = true;
   try{
     const c = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
     const hit = await c.match(kind === "vrm" ? vrmCacheKey("local:" + bare) : trackCacheKey("local:" + bare));
@@ -1129,7 +1140,6 @@ async function cloudUploadFile(kind, bare){
     const blob = await hit.blob();
     const buf = await blob.arrayBuffer();
     const { fsM, db } = fb;
-    const key = p2pFileKey(kind, bare);
     const fileDoc = fsM.doc(db, "users", user.uid, "p2pFiles", key);
     const chunksCol = fsM.collection(db, "users", user.uid, "p2pFiles", key, "chunks");
     const uploadId = Date.now() + "_" + Math.floor(Math.random() * 1e6);
@@ -1147,6 +1157,8 @@ async function cloudUploadFile(kind, bare){
   }catch(_){
     p2pSetStatus(kind, "「" + bare + "」のアップロードに失敗しました");
     return false;
+  }finally{
+    delete cloudUploading[key];
   }
 }
 const cloudFetching = {}; // fileKey -> 進行中ダウンロード（重複防止）
@@ -1162,14 +1174,16 @@ async function cloudFetchFile(kind, selectionName){
       const snap = await fsM.getDoc(fsM.doc(db, "users", user.uid, "p2pFiles", key));
       const meta = snap.exists() ? snap.data() : null;
       if(!meta || !meta.chunks){
-        p2pSetStatus(kind, "「" + bare + "」はまだアップロードされていません");
-        ulog("エラー", "「" + bare + "」はまだアップロードされていません（指定した端末でアップロードが終わるのを待ってください）");
+        p2pSetStatus(kind, "「" + bare + "」はまだアップロードされていません（終わると自動で受信します）");
+        ulog("転送", "「" + bare + "」はアップロード待ちです（終わると自動で受信します）");
+        cloudWatchRegistry(kind, selectionName);
         return false;
       }
-      p2pSetStatus(kind, "「" + bare + "」をダウンロード中…");
+      p2pSetStatus(kind, "「" + bare + "」をダウンロード中… 0%");
       const chunksCol = fsM.collection(db, "users", user.uid, "p2pFiles", key, "chunks");
       const parts = new Array(meta.chunks);
       let idx = 0;
+      let doneCount = 0;
       async function worker(){
         while(idx < meta.chunks){
           const i = idx++;
@@ -1177,10 +1191,13 @@ async function cloudFetchFile(kind, selectionName){
           const cd = cs.exists() ? cs.data() : null;
           if(!cd || cd.u !== meta.uploadId || typeof cd.d !== "string") throw new Error("chunk");
           parts[i] = b64decode(cd.d);
+          doneCount++;
+          p2pSetStatus(kind, "「" + bare + "」をダウンロード中… " + Math.floor(doneCount / meta.chunks * 100) + "%");
         }
       }
       await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
       const blob = new Blob(parts, { type: meta.type || "application/octet-stream" });
+      cloudUnwatch(key);
       const cc = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
       await cc.put(kind === "vrm" ? vrmCacheKey(selectionName) : trackCacheKey(selectionName), new Response(blob));
       p2pRegAdd(kind, bare, blob.size);
@@ -1200,6 +1217,47 @@ async function cloudFetchFile(kind, selectionName){
   })();
   cloudFetching[key] = job;
   return job;
+}
+const cloudWatchers = {}; // fileKey -> 登録簿の監視解除関数
+function cloudUnwatch(key){
+  if(cloudWatchers[key]){ try{ cloudWatchers[key](); }catch(_){} delete cloudWatchers[key]; }
+}
+/* 登録簿に分割データがそろうのを監視し、そろったら自動で受信する */
+function cloudWatchRegistry(kind, selectionName){
+  if(!fb || !user) return;
+  const key = p2pFileKey(kind, localBare(selectionName));
+  if(cloudWatchers[key]) return;
+  const { fsM, db } = fb;
+  const unsub = fsM.onSnapshot(fsM.doc(db, "users", user.uid, "p2pFiles", key), (snap)=>{
+    const meta = snap.exists() ? snap.data() : null;
+    if(meta && meta.chunks){
+      cloudUnwatch(key);
+      cloudFetchFile(kind, selectionName);
+    }
+  }, ()=>{});
+  cloudWatchers[key] = unsub;
+}
+function cloudIsWaiting(kind, selectionName){
+  return !!cloudWatchers[p2pFileKey(kind, localBare(selectionName))];
+}
+/* 自分が持っている端末内ファイルで、クラウド側に分割データが無い・古いものを送り直す
+   （起動時と、新しい端末が接続されたときに呼ぶ） */
+async function cloudVerifyOwnFiles(){
+  if(!fb || !user) return;
+  const reg = p2pRegLoad();
+  const { fsM, db } = fb;
+  for(const kind of ["bgm", "vrm"]){
+    for(const bare of Object.keys(reg[kind] || {})){
+      try{
+        const snap = await fsM.getDoc(fsM.doc(db, "users", user.uid, "p2pFiles", p2pFileKey(kind, bare)));
+        const meta = snap.exists() ? snap.data() : null;
+        const local = reg[kind][bare] || {};
+        if(!meta || !meta.chunks || (local.size && meta.size !== local.size)){
+          cloudUploadFile(kind, bare);
+        }
+      }catch(_){}
+    }
+  }
 }
 async function p2pRegisterLocalFile(kind, file){
   const bare = file.name;
@@ -1465,9 +1523,20 @@ async function onSignedIn(){
       if(ringing) stopRingUI();
     }
   }));
+  let knownDeviceIds = null; // 新しい端末の接続検知用（初回スナップショットが基準）
   unsubs.push(fsM.onSnapshot(r.devicesCol, (snap)=>{
     devices = snap.docs.map(d=>({ id:d.id, ...d.data() }));
     renderDevices();
+    const ids = new Set(snap.docs.map(d=>d.id));
+    if(knownDeviceIds === null){
+      knownDeviceIds = ids;
+    } else {
+      let hasNew = false;
+      ids.forEach((id)=>{ if(!knownDeviceIds.has(id) && id !== deviceId) hasNew = true; });
+      knownDeviceIds = ids;
+      // 新しい端末が接続されたら、自分の端末内ファイルに不足があれば送り直す
+      if(hasNew) cloudVerifyOwnFiles();
+    }
   }));
   // 同期設定（音ON/OFF・鳴動曲）：他端末で切り替えたらこの端末にも反映する
   unsubs.push(fsM.onSnapshot(r.settingsDoc, (snap)=>{
@@ -1484,6 +1553,8 @@ async function onSignedIn(){
       trackName = t;
       localStorage.setItem(LS.track, t);
       renderTrackSel();
+      // 端末内ファイルは先に受け取っておく（未アップロードなら監視して自動受信する）
+      if(isLocalName(t)) downloadTrack(t);
     }
     const srv = data.timeServer;
     if(typeof srv === "string" && srv && srv !== timeServer){
@@ -1506,6 +1577,8 @@ async function onSignedIn(){
       localStorage.setItem(LS.holoModel, hm);
       renderHoloModelSel();
       updateHoloModelHint();
+      // 端末内ファイルは先に受け取っておく（未アップロードなら監視して自動受信する）
+      if(isLocalName(hm)) downloadVrm(hm);
     }
     const ha = data.holoAnchor;
     if(typeof ha === "string" && (ha === "feet" || ha === "head") && ha !== holoAnchor){
@@ -1540,14 +1613,18 @@ async function onSignedIn(){
     if(typeof d.text === "string" && d.text !== memoLastSent){
       if(memoDirty) return; // 自分が編集中なら自分の内容を優先する（書き込み完了後に相手側が取り込む）
       memoApplyRemote(d.text, remoteCaret);
-    } else if(remoteCaret !== null && remoteCaret !== memoCaretPos && !memoDirty){
-      // キャレット位置だけの同期（タップした行・位置が他の端末にも伝わる）
+    } else if(remoteCaret !== null && remoteCaret !== memoCaretPos && Date.now() - memoLastLocalCaretAt > 1500){
+      // キャレット位置だけの同期（タップした行・位置が他の端末にも伝わる）。
+      // この端末で直前にキャレットを動かしている間だけ競合回避で取り込まない
       memoCaretPos = Math.max(0, Math.min(remoteCaret, memoStr.length));
       memoLastSentCaret = memoCaretPos;
+      ulog("メモ", "キャレットを受信しました（位置 " + memoCaretPos + "）");
       memoRenderViews();
     }
   }));
   // 端末内ファイルの同期はクラウド（Firestore分割保存）経由（取得は必要なときに cloudFetchFile が行う）
+  // 起動時に、自分の端末内ファイルでクラウド側に不足があるものを送り直す
+  cloudVerifyOwnFiles();
   setInterval(schedulerTick, 250);
   schedulerTick();
 }
@@ -1921,7 +1998,7 @@ async function updateHoloModelHint(){
     if(await vrmCached(holoModel)){ h.textContent = "「"+localBare(holoModel)+"」はこの端末に保存済みです（端末内ファイル）。"; return; }
     h.textContent = "「"+localBare(holoModel)+"」をクラウドからダウンロード中…";
     const okF = await cloudFetchFile("vrm", holoModel);
-    h.textContent = okF ? "「"+localBare(holoModel)+"」はこの端末に保存済みです（端末内ファイル）。" : "「"+localBare(holoModel)+"」のダウンロードに失敗しました。表示時に再試行します。";
+    h.textContent = okF ? "「"+localBare(holoModel)+"」はこの端末に保存済みです（端末内ファイル）。" : (cloudIsWaiting("vrm", holoModel) ? "「"+localBare(holoModel)+"」は相手端末のアップロード待ちです（終わると自動で受信します）。" : "「"+localBare(holoModel)+"」のダウンロードに失敗しました。表示時に再試行します。");
     return;
   }
   if(await vrmCached(holoModel)){ h.textContent = "「"+holoModel+"」はこの端末にダウンロード済みです。"; return; }
