@@ -206,9 +206,12 @@
                 android:padding="14dp">
 
                 <TextView
+                    android:id="@+id/alarmSecHead"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="アラーム"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="アラーム ▾"
                     android:textColor="@color/accent"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -229,10 +232,13 @@
                     android:textColor="#231600" />
 
                 <TextView
+                    android:id="@+id/timerSecHead"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="18dp"
-                    android:text="タイマー"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="タイマー ▾"
                     android:textColor="@color/accent"
                     android:textSize="16sp"
                     android:textStyle="bold" />

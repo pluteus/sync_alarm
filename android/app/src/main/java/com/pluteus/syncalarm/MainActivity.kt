@@ -142,6 +142,11 @@ class MainActivity : AppCompatActivity() {
         MobileAds.initialize(this) {}
         binding.adView.loadAd(AdRequest.Builder().build())
         binding.settingsBtn.setOnClickListener { showSettingsDialog() }
+        // セクションの折りたたみ（見出しタップでアラーム行／タイマー行を表示・非表示）
+        binding.alarmSecHead.setOnClickListener { toggleSec("a") }
+        binding.timerSecHead.setOnClickListener { toggleSec("t") }
+        applySecVisibility()
+        applyLanguage()
         binding.memoBtn.setOnClickListener {
             startActivity(android.content.Intent(this, MemoActivity::class.java))
         }
@@ -407,7 +412,7 @@ class MainActivity : AppCompatActivity() {
         val now = TimeSync.now(this)
         // タイマーの残り時間を更新する
         for (t in timers) {
-            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) t.durationText() else "残 " + remainHMText(t.endsAtMs - now)
+            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) t.durationText() else Lang.s(this, "残") + " " + remainHMText(t.endsAtMs - now)
         }
         binding.clockText.text = SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(now))
         binding.dateText.text = SimpleDateFormat("M月d日（E）", Locale.JAPAN).format(Date(now))
@@ -464,11 +469,12 @@ class MainActivity : AppCompatActivity() {
         for (a in alarms) {
             val row = ItemAlarmBinding.inflate(LayoutInflater.from(this), container, false)
             row.timeText.text = a.time
-            row.labelText.text = a.label.ifEmpty { "（ラベルなし）" }
+            row.labelText.text = a.label.ifEmpty { Lang.s(this, "（ラベルなし）") }
+            val dn = Lang.dayNames(this)
             row.daysText.text = if (a.days.isNotEmpty())
-                a.days.sorted().joinToString(" ") { dayNames[it] } + " くり返し"
-            else if (a.isFinished) "一回のみ（終了）"
-            else "一回のみ"
+                a.days.sorted().joinToString(" ") { dn[it] } + " " + Lang.s(this, "くり返し")
+            else if (a.isFinished) Lang.s(this, "一回のみ（終了）")
+            else Lang.s(this, "一回のみ")
             row.enabledSwitch.isChecked = a.enabled
             row.enabledSwitch.setOnCheckedChangeListener { _, checked ->
                 val uid = Repo.uid() ?: return@setOnCheckedChangeListener
@@ -480,32 +486,18 @@ class MainActivity : AppCompatActivity() {
                     Repo.alarmsCol(uid)?.document(a.id)?.update("enabled", false)
                 }
             }
-            row.editBtn.text = if (a.isFinished) "再使用" else "編集"
+            row.editBtn.text = if (a.isFinished) Lang.s(this, "再使用") else Lang.s(this, "編集")
             row.editBtn.setOnClickListener { showAlarmDialog(a) }
+            row.deleteBtn.text = Lang.s(this, "削除")
             row.deleteBtn.setOnClickListener {
                 AlertDialog.Builder(this)
-                    .setMessage("このアラームを削除しますか？")
-                    .setPositiveButton("削除") { _, _ ->
+                    .setMessage(Lang.s(this, "このアラームを削除しますか？"))
+                    .setPositiveButton(Lang.s(this, "削除")) { _, _ ->
                         val uid = Repo.uid() ?: return@setPositiveButton
                         Repo.alarmsCol(uid)?.document(a.id)?.delete()
                     }
-                    .setNegativeButton("キャンセル", null)
+                    .setNegativeButton(Lang.s(this, "キャンセル"), null)
                     .show()
-            }
-            // 折りたたみ（既定は閉。開閉は端末内に記憶する）
-            val foldKey = "a:" + a.id
-            fun syncFold() {
-                val open = row.detailLayout.visibility == View.VISIBLE
-                row.foldBtn.text = if (open) "▾" else "▸"
-            }
-            row.detailLayout.visibility =
-                if (Prefs.foldOpen(this).contains(foldKey)) View.VISIBLE else View.GONE
-            syncFold()
-            row.foldBtn.setOnClickListener {
-                val open = row.detailLayout.visibility != View.VISIBLE
-                row.detailLayout.visibility = if (open) View.VISIBLE else View.GONE
-                Prefs.setFoldOpen(this, foldKey, open)
-                syncFold()
             }
             container.addView(row.root)
         }
@@ -531,19 +523,15 @@ class MainActivity : AppCompatActivity() {
             container.addView(tv)
             return
         }
-        val fmt = SimpleDateFormat("HH:mm", Locale.JAPAN)
         for (t in timers) {
             val row = ItemTimerBinding.inflate(LayoutInflater.from(this), container, false)
             val standby = t.endsAtMs <= 0 // endsAtMs=0 は「開始待ち」（開始ボタンでスタート）
-            row.labelText.text = t.label.ifEmpty { "タイマー" }
-            row.subText.text = if (standby) {
-                t.durationText() + " のタイマー（開始待ち）"
-            } else {
-                t.durationText() + " のタイマー（" + fmt.format(Date(t.endsAtMs)) + " 終了）"
-            }
             // 行の表記は簡潔に：開始待ちは設定時間、実行中は「残 H:MM」
-            row.remainText.text = if (standby) t.durationText() else "残 " + remainHMText(t.endsAtMs - TimeSync.now(this))
+            row.remainText.text = if (standby) t.durationText() else Lang.s(this, "残") + " " + remainHMText(t.endsAtMs - TimeSync.now(this))
             timerRemainViews[t.id] = row.remainText
+            row.startBtn.text = Lang.s(this, "開始")
+            row.editBtn.text = Lang.s(this, "編集")
+            row.deleteBtn.text = Lang.s(this, "削除")
             if (standby) {
                 row.startBtn.visibility = View.VISIBLE
                 row.startBtn.setOnClickListener {
@@ -559,28 +547,13 @@ class MainActivity : AppCompatActivity() {
             row.editBtn.setOnClickListener { showTimerDialog(t) }
             row.deleteBtn.setOnClickListener {
                 AlertDialog.Builder(this)
-                    .setMessage("このタイマーを削除しますか？")
-                    .setPositiveButton("削除") { _, _ ->
+                    .setMessage(Lang.s(this, "このタイマーを削除しますか？"))
+                    .setPositiveButton(Lang.s(this, "削除")) { _, _ ->
                         val uid = Repo.uid() ?: return@setPositiveButton
                         Repo.timersCol(uid)?.document(t.id)?.delete()
                     }
-                    .setNegativeButton("キャンセル", null)
+                    .setNegativeButton(Lang.s(this, "キャンセル"), null)
                     .show()
-            }
-            // 折りたたみ（既定は閉。開閉は端末内に記憶する）
-            val foldKey = "t:" + t.id
-            fun syncFold() {
-                val open = row.detailLayout.visibility == View.VISIBLE
-                row.foldBtn.text = if (open) "▾" else "▸"
-            }
-            row.detailLayout.visibility =
-                if (Prefs.foldOpen(this).contains(foldKey)) View.VISIBLE else View.GONE
-            syncFold()
-            row.foldBtn.setOnClickListener {
-                val open = row.detailLayout.visibility != View.VISIBLE
-                row.detailLayout.visibility = if (open) View.VISIBLE else View.GONE
-                Prefs.setFoldOpen(this, foldKey, open)
-                syncFold()
             }
             container.addView(row.root)
         }
@@ -752,8 +725,82 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 設定ダイアログ（PWA版の設定モーダルと同項目＋Android固有の権限案内）。 */
+    /** メイン画面のセクション表示/非表示（見出しタップで切り替え、状態は端末内に記憶）。 */
+    private fun applySecVisibility() {
+        val closed = Prefs.secClosed(this)
+        binding.alarmsContainer.visibility = if (closed.contains("a")) View.GONE else View.VISIBLE
+        binding.timersContainer.visibility = if (closed.contains("t")) View.GONE else View.VISIBLE
+        binding.alarmSecHead.text = Lang.s(this, "アラーム") + if (closed.contains("a")) " ▸" else " ▾"
+        binding.timerSecHead.text = Lang.s(this, "タイマー") + if (closed.contains("t")) " ▸" else " ▾"
+    }
+
+    private fun toggleSec(key: String) {
+        val closed = Prefs.secClosed(this).contains(key)
+        Prefs.setSecClosed(this, key, !closed)
+        applySecVisibility()
+    }
+
+    /** 表示言語をメイン画面の文言へ反映する（設定の言語タブから呼ばれる）。 */
+    fun applyLanguage() {
+        binding.testBtn.text = Lang.s(this, "テスト鳴動（15秒・全端末）")
+        binding.addBtn.text = Lang.s(this, "＋ アラームを追加")
+        binding.addTimerBtn.text = Lang.s(this, "＋ タイマーを追加")
+        applySecVisibility()
+        renderAlarms()
+        renderTimers()
+    }
+
+    /** 設定ダイアログの静的文言へ表示言語を反映する。 */
+    private fun applyDialogLang(dlg: DialogSettingsBinding) {
+        dlg.tabStdBtn.text = Lang.s(this, "標準")
+        dlg.tabPermBtn.text = if (Prefs.lang(this) == "en") "Permissions" else "許可"
+        dlg.tabDevBtn.text = if (Prefs.lang(this) == "en") "Devices" else "端末"
+        dlg.tabLangBtn.text = if (Prefs.lang(this) == "en") "Language" else "言語"
+        dlg.accountHead.text = Lang.s(this, "アカウント・Firebase")
+        dlg.logoutBtn.text = Lang.s(this, "ログアウト")
+        dlg.devNameLabel.text = Lang.s(this, "この端末の名前")
+        dlg.saveDeviceBtn.text = Lang.s(this, "保存")
+        dlg.soundHead.text = Lang.s(this, "鳴動")
+        dlg.localFileBtn.text = if (Prefs.lang(this) == "en") "📁 Choose a music file on this device" else "📁 端末内の音楽ファイルを指定"
+        dlg.syncTimeBtn.text = if (Prefs.lang(this) == "en") "Sync time (all devices)" else "時刻を同期（全端末）"
+        dlg.batteryBtn.text = if (Prefs.lang(this) == "en") "Exclude from battery optimization" else "電池の最適化から除外する"
+        dlg.autostartBtn.text = if (Prefs.lang(this) == "en") "Autostart / background permission (maker settings)" else "自動起動・バックグラウンド許可（メーカー設定）"
+    }
+
     private fun showSettingsDialog() {
         val dlg = DialogSettingsBinding.inflate(LayoutInflater.from(this))
+        // タブ切り替え（標準／確実に鳴らすための許可／接続中の端末／表示言語設定）
+        val tabBtns = listOf(dlg.tabStdBtn, dlg.tabPermBtn, dlg.tabDevBtn, dlg.tabLangBtn)
+        val tabSecs = listOf(dlg.secStd, dlg.secPerm, dlg.secDev, dlg.secLang)
+        fun selectTab(i: Int) {
+            tabSecs.forEachIndexed { j, sec -> sec.visibility = if (i == j) View.VISIBLE else View.GONE }
+            tabBtns.forEachIndexed { j, btn -> btn.alpha = if (i == j) 1f else 0.55f }
+        }
+        tabBtns.forEachIndexed { i, btn -> btn.setOnClickListener { selectTab(i) } }
+        selectTab(0)
+        // 表示言語（この端末のみ）
+        fun refreshLangBtns() {
+            val en = Prefs.lang(this) == "en"
+            dlg.langJaBtn.alpha = if (en) 0.55f else 1f
+            dlg.langEnBtn.alpha = if (en) 1f else 0.55f
+            dlg.langNote.text = if (en)
+                "Switch the display language of this device (set per device)."
+            else "この端末の表示言語を切り替えます（端末ごとに設定されます）。"
+        }
+        refreshLangBtns()
+        dlg.langJaBtn.setOnClickListener {
+            Prefs.setLang(this, "ja")
+            refreshLangBtns()
+            applyDialogLang(dlg)
+            applyLanguage()
+        }
+        dlg.langEnBtn.setOnClickListener {
+            Prefs.setLang(this, "en")
+            refreshLangBtns()
+            applyDialogLang(dlg)
+            applyLanguage()
+        }
+        applyDialogLang(dlg)
         dlg.deviceNameInput.setText(Prefs.deviceName(this))
         dlg.saveDeviceBtn.setOnClickListener {
             Prefs.setDeviceName(this, dlg.deviceNameInput.text.toString().trim().ifEmpty { Build.MODEL ?: "Android" })
@@ -944,8 +991,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val uid = Repo.uid()
-        dlg.accountText.text = "ログイン中：" + (Repo.auth()?.currentUser?.email ?: "")
-        dlg.devicesText.text = "読み込み中…"
+        dlg.accountText.text = Lang.s(this, "ログイン中：") + (Repo.auth()?.currentUser?.email ?: "")
+        dlg.devicesText.text = Lang.s(this, "読み込み中…")
         if (uid != null) {
             lifecycleScope.launch {
                 try {
@@ -953,23 +1000,23 @@ class MainActivity : AppCompatActivity() {
                     val now = TimeSync.now(this@MainActivity)
                     val fmt = SimpleDateFormat("HH:mm", Locale.JAPAN)
                     val lines = snap.documents.map { d ->
-                        val name = d.getString("name") ?: "（名前なし）"
+                        val name = d.getString("name") ?: Lang.s(this@MainActivity, "（名前なし）")
                         val last = d.getTimestamp("lastSeen")?.toDate()?.time ?: 0L
                         val online = last > 0 && now - last < 75000
-                        val mine = if (d.id == Prefs.deviceId(this@MainActivity)) "（この端末）" else ""
+                        val mine = if (d.id == Prefs.deviceId(this@MainActivity)) Lang.s(this@MainActivity, "（この端末）") else ""
                         (if (online) "🟢 " else "⚪ ") + name + mine +
-                            (if (online) " 接続中" else if (last > 0) " 最終確認 " + fmt.format(Date(last)) else "")
+                            (if (online) " " + Lang.s(this@MainActivity, "接続中") else if (last > 0) " " + Lang.s(this@MainActivity, "最終確認") + " " + fmt.format(Date(last)) else "")
                     }
-                    dlg.devicesText.text = if (lines.isEmpty()) "端末情報はまだありません" else lines.joinToString("\n")
+                    dlg.devicesText.text = if (lines.isEmpty()) Lang.s(this@MainActivity, "端末情報はまだありません") else lines.joinToString("\n")
                 } catch (e: Exception) {
                     dlg.devicesText.text = "端末一覧を取得できませんでした"
                 }
             }
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("⚙️ 設定")
+            .setTitle("⚙️ " + Lang.s(this, "設定"))
             .setView(dlg.root)
-            .setNegativeButton("閉じる", null)
+            .setNegativeButton(Lang.s(this, "閉じる"), null)
             .create()
         dialog.setOnDismissListener { settingsSoundRefresh = null; settingsTrackRefresh = null; settingsTimeRefresh = null }
         dlg.logoutBtn.setOnClickListener {

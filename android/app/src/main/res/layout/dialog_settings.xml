@@ -1,202 +1,294 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="12dp">
 
-        <TextView
-            android:layout_width="match_parent"
+        <Button
+            android:id="@+id/tabStdBtn"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="この端末の名前"
-            android:textColor="@color/muted"
+            android:layout_weight="1"
+            android:minWidth="0dp"
+            android:text="標準"
             android:textSize="12.5sp" />
+
+        <Button
+            android:id="@+id/tabPermBtn"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minWidth="0dp"
+            android:text="許可"
+            android:textSize="12.5sp" />
+
+        <Button
+            android:id="@+id/tabDevBtn"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minWidth="0dp"
+            android:text="端末"
+            android:textSize="12.5sp" />
+
+        <Button
+            android:id="@+id/tabLangBtn"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minWidth="0dp"
+            android:text="言語"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:orientation="vertical"
+            android:padding="20dp">
 
-            <EditText
-                android:id="@+id/deviceNameInput"
-                android:layout_width="0dp"
+            <!-- 標準 -->
+            <LinearLayout
+                android:id="@+id/secStd"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="例：POCO F6 Pro"
-                android:inputType="text"
-                android:maxLines="1" />
+                android:orientation="vertical">
 
-            <Button
-                android:id="@+id/saveDeviceBtn"
-                android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/accountHead"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="アカウント・Firebase"
+                    android:textColor="@color/accent"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/accountText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/muted"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Firebase設定はアプリに組み込まれています（プロジェクト：sync-alerm）。"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/logoutBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="ログアウト" />
+
+                <TextView
+                    android:id="@+id/devNameLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="この端末の名前"
+                    android:textColor="@color/muted"
+                    android:textSize="12.5sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/deviceNameInput"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="例：POCO F6 Pro"
+                        android:inputType="text"
+                        android:maxLines="1" />
+
+                    <Button
+                        android:id="@+id/saveDeviceBtn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="保存" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/soundHead"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="鳴動"
+                    android:textColor="@color/accent"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/soundBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🔊 音：ON" />
+
+                <Button
+                    android:id="@+id/trackBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🎵 曲：なし（ビープ音）" />
+
+                <TextView
+                    android:id="@+id/trackHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/localFileBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="📁 端末内の音楽ファイルを指定" />
+
+                <TextView
+                    android:id="@+id/p2pStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="端末内の曲を指定すると、その曲が鳴動曲に選ばれ、クラウドへアップロードされて他の端末へ送られます。"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/ntpBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🕐 時刻サーバー：ntp.nict.jp" />
+
+                <Button
+                    android:id="@+id/syncTimeBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="時刻を同期（全端末）" />
+
+                <TextView
+                    android:id="@+id/timeSyncStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="バイブレーションは音の設定に関わらず鳴動時に作動します。画面ON維持はAndroidでは不要です（アラームが自動で画面を点灯させます）。"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 確実に鳴らすための許可 -->
+            <LinearLayout
+                android:id="@+id/secPerm"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="保存" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/exactBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="正確なアラーム：確認中" />
+
+                <Button
+                    android:id="@+id/batteryBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="電池の最適化から除外する" />
+
+                <Button
+                    android:id="@+id/autostartBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="自動起動・バックグラウンド許可（メーカー設定）" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="端末によっては、メーカーの省電力設定で止められて鳴らないことがあります。上のボタンから設定画面を開き、「同期アラーム」について次を確認してください。&#10;・Xiaomi/HyperOS等：バッテリー使用量→「バックグラウンドアクティビティを許可」と「自動起動を許可」をON。または消費電力詳細→起動設定で「自動的に管理」をOFF、「自動起動」「バックグラウンドで実行」をON&#10;・OPPO等：電源→バッテリーセーバー→「制限なし」&#10;・Samsung等：アプリのバッテリー使用量→「バックグラウンドでの使用を許可」をON"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 接続中の端末 -->
+            <LinearLayout
+                android:id="@+id/secDev"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/devicesText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text"
+                    android:textSize="13.5sp" />
+            </LinearLayout>
+
+            <!-- 表示言語設定 -->
+            <LinearLayout
+                android:id="@+id/secLang"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/langJaBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="日本語" />
+
+                <Button
+                    android:id="@+id/langEnBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="English" />
+
+                <TextView
+                    android:id="@+id/langNote"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="この端末の表示言語を切り替えます（端末ごとに設定されます）。"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="鳴動"
-            android:textColor="@color/accent"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/soundBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="🔊 音：ON" />
-
-        <Button
-            android:id="@+id/trackBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="🎵 曲：なし（ビープ音）" />
-
-        <TextView
-            android:id="@+id/trackHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/localFileBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="📁 端末内の音楽ファイルを指定" />
-
-        <TextView
-            android:id="@+id/p2pStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="端末内の曲を指定すると、その曲が鳴動曲に選ばれ、他の端末へはP2P通信で送られます。送る側の端末でアプリを開いている必要があります。"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/ntpBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="🕐 時刻サーバー：ntp.nict.jp" />
-
-        <Button
-            android:id="@+id/syncTimeBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="時刻を同期（全端末）" />
-
-        <TextView
-            android:id="@+id/timeSyncStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="バイブレーションは音の設定に関わらず鳴動時に作動します。画面ON維持はAndroidでは不要です（アラームが自動で画面を点灯させます）。"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="確実に鳴らすための許可"
-            android:textColor="@color/accent"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/exactBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="正確なアラーム：確認中" />
-
-        <Button
-            android:id="@+id/batteryBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="電池の最適化から除外する" />
-
-        <Button
-            android:id="@+id/autostartBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="自動起動・バックグラウンド許可（メーカー設定）" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="端末によっては、メーカーの省電力設定で止められて鳴らないことがあります。上のボタンから設定画面を開き、「同期アラーム」について次を確認してください。&#10;・Xiaomi/HyperOS等：バッテリー使用量→「バックグラウンドアクティビティを許可」と「自動起動を許可」をON。または消費電力詳細→起動設定で「自動的に管理」をOFF、「自動起動」「バックグラウンドで実行」をON&#10;・OPPO等：電源→バッテリーセーバー→「制限なし」&#10;・Samsung等：アプリのバッテリー使用量→「バックグラウンドでの使用を許可」をON"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="接続中の端末"
-            android:textColor="@color/accent"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/devicesText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textColor="@color/text"
-            android:textSize="13.5sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="アカウント・Firebase"
-            android:textColor="@color/accent"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/accountText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="@color/muted"
-            android:textSize="12.5sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Firebase設定はアプリに組み込まれています（プロジェクト：sync-alerm）。PWA版の「貼り直し」に相当する操作はAndroid版にはありません。"
-            android:textColor="@color/muted"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/logoutBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="ログアウト" />
-    </LinearLayout>
-</ScrollView>
+    </ScrollView>
+</LinearLayout>
