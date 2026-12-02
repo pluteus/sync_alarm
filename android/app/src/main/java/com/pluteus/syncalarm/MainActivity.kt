@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private var stateReg: ListenerRegistration? = null
     private var settingsReg: ListenerRegistration? = null
     private var holoReg: ListenerRegistration? = null
+    private var devicesReg: ListenerRegistration? = null
+    private var knownDeviceIds: Set<String>? = null // 新しい端末の接続検知用（初回が基準）
     private var mainResumed = false
     private var settingsSoundRefresh: (() -> Unit)? = null
     private var settingsTrackRefresh: (() -> Unit)? = null
@@ -253,8 +255,24 @@ class MainActivity : AppCompatActivity() {
     private fun startMainListeners() {
         val uid = Repo.uid() ?: return
         val col = Repo.alarmsCol(uid) ?: return
-        // 端末内ファイルのクラウド同期（Firebase Storage）を初期化
+        // 端末内ファイルのクラウド同期（Firestore分割保存）を初期化
         CloudFiles.init(this)
+        // 起動時に、自分の端末内ファイルでクラウド側に不足があるものを送り直す
+        CloudFiles.verifyOwnFiles(this)
+        // 新しい端末の接続を検知したら、自分の端末内ファイルに不足があれば送り直す
+        devicesReg?.remove()
+        devicesReg = Repo.devicesCol(uid)?.addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            val ids = snap.documents.map { it.id }.toSet()
+            val known = knownDeviceIds
+            if (known == null) {
+                knownDeviceIds = ids
+            } else {
+                val hasNew = ids.any { it !in known && it != Prefs.deviceId(this) }
+                knownDeviceIds = ids
+                if (hasNew) CloudFiles.verifyOwnFiles(this)
+            }
+        }
         // 共有メモの同期を開始
         MemoStore.start(this)
         CloudFiles.onStatus = { msg -> settingsP2pStatus?.invoke(msg) }

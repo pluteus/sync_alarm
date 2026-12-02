@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.util.Base64
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -30,6 +31,8 @@ object CloudFiles {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(Dispatchers.IO)
     private var appCtx: Context? = null
+    private val uploading = mutableSetOf<String>() // アップロード中のファイル名（重複防止）
+    private val watchers = mutableMapOf<String, ListenerRegistration>() // 登録簿の監視中
 
     /** 進捗・結果の表示用（MainActivity が設定画面の表示に結びつける）。 */
     var onStatus: ((String) -> Unit)? = null
@@ -94,6 +97,7 @@ object CloudFiles {
         val f = Bgm.file(ctx, "local:$bare")
         if (!f.exists()) return
         val uid = Repo.uid() ?: return
+        synchronized(uploading) { if (!uploading.add(bare)) return }
         try {
             val bytes = f.readBytes()
             val key = fileKey(KIND_BGM, bare)
@@ -124,6 +128,8 @@ object CloudFiles {
             status("「" + bare + "」をアップロードしました")
         } catch (e: Exception) {
             status("「" + bare + "」のアップロードに失敗しました")
+        } finally {
+            synchronized(uploading) { uploading.remove(bare) }
         }
     }
 
@@ -147,12 +153,13 @@ object CloudFiles {
             val meta = fileDoc.get().await()
             val chunks = meta.getLong("chunks")?.toInt()
             if (chunks == null) {
-                status("「" + bare + "」はまだアップロードされていません")
-                LogStore.add("エラー", "「" + bare + "」はまだアップロードされていません（指定した端末でアップロードが終わるのを待ってください）")
+                status("「" + bare + "」はまだアップロードされていません（終わると自動で受信します）")
+                LogStore.add("転送", "「" + bare + "」はアップロード待ちです（終わると自動で受信します）")
+                watchRegistry(ctx, bare)
                 return false
             }
             val uploadId = meta.getString("uploadId") ?: ""
-            status("「" + bare + "」をダウンロード中…")
+            status("「" + bare + "」をダウンロード中… 0%")
             val chunksCol = fileDoc.collection("chunks")
             val out = ByteArrayOutputStream()
             for (i in 0 until chunks) {
@@ -160,6 +167,7 @@ object CloudFiles {
                 val d = cd.getString("d") ?: throw IllegalStateException("chunk")
                 if (cd.getString("u") != uploadId) throw IllegalStateException("chunk")
                 out.write(Base64.decode(d, Base64.NO_WRAP))
+                status("「" + bare + "」をダウンロード中… " + ((i + 1) * 100 / chunks) + "%")
             }
             val target = Bgm.file(ctx, "local:$bare")
             val tmp = File(Bgm.dir(ctx), target.name + ".dl.tmp")
@@ -168,6 +176,7 @@ object CloudFiles {
             val ok = tmp.renameTo(target) && target.length() > 0
             if (ok) {
                 Prefs.addLocalFile(ctx, bare)
+                unwatch(bare)
                 status("「" + bare + "」を受信しました")
             } else {
                 status("「" + bare + "」の受信に失敗しました")
@@ -176,6 +185,50 @@ object CloudFiles {
         } catch (e: Exception) {
             status("「" + bare + "」の受信に失敗しました")
             return false
+        }
+    }
+
+    /** 登録簿に分割データがそろうのを監視し、そろったら自動で受信する。 */
+    private fun watchRegistry(ctx: Context, bare: String) {
+        val uid = Repo.uid() ?: return
+        val key = fileKey(KIND_BGM, bare)
+        synchronized(watchers) { if (watchers.containsKey(key)) return }
+        val reg = fs().collection("users").document(uid).collection("p2pFiles").document(key)
+            .addSnapshotListener { snap, _ ->
+                if (snap?.getLong("chunks") != null) {
+                    unwatch(bare)
+                    downloadBgm(ctx, bare)
+                }
+            }
+        synchronized(watchers) { watchers[key] = reg }
+    }
+
+    private fun unwatch(bare: String) {
+        val key = fileKey(KIND_BGM, bare)
+        val reg = synchronized(watchers) { watchers.remove(key) }
+        reg?.remove()
+    }
+
+    /**
+     * 自分が持っている端末内ファイルで、クラウド側に分割データが無い・古いものを送り直す。
+     * 起動時と、新しい端末が接続されたときに MainActivity から呼ばれる。
+     */
+    fun verifyOwnFiles(ctx: Context) {
+        scope.launch {
+            val uid = Repo.uid() ?: return@launch
+            for (bare in Prefs.localFiles(ctx)) {
+                try {
+                    val f = Bgm.file(ctx, "local:$bare")
+                    if (!f.exists()) continue
+                    val meta = fs().collection("users").document(uid).collection("p2pFiles")
+                        .document(fileKey(KIND_BGM, bare)).get().await()
+                    val chunks = meta.getLong("chunks")
+                    val size = meta.getLong("size")
+                    if (chunks == null || (size != null && size != f.length())) {
+                        uploadInternal(ctx, bare)
+                    }
+                } catch (e: Exception) { }
+            }
         }
     }
 

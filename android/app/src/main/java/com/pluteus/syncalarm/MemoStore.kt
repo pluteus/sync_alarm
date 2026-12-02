@@ -29,6 +29,7 @@ object MemoStore {
     private var pendingWrite: Runnable? = null
     private var lastSentCaret: Int = 0
     private var pendingCaret: Runnable? = null
+    private var lastLocalCaretAt: Long = 0 // この端末で最後にキャレットを動かした時刻（競合回避用）
 
     /** リモート本文を取り込んだときに呼ぶ（表示中アクティビティが設定する）。 */
     var onRemoteUpdate: (() -> Unit)? = null
@@ -60,20 +61,26 @@ object MemoStore {
             val t = snap.getString("text")
             if (t != null && t != lastSent) {
                 if (dirty) return@addSnapshotListener // 編集中はローカル優先
+                val prevCaret = caret
                 text = t
                 lastSent = t
                 if (remoteCaret != null) {
                     caret = remoteCaret.coerceIn(0, text.length)
                     lastSentCaret = caret
+                    if (caret != prevCaret) LogStore.add("メモ", "キャレットを受信しました（位置 " + caret + "）")
                 } else if (caret > text.length) {
                     caret = text.length
                 }
                 persist(ctx)
                 onRemoteUpdate?.invoke()
-            } else if (remoteCaret != null && remoteCaret != caret && !dirty) {
-                // キャレット位置だけの同期（タップした行・位置が他の端末にも伝わる）
+            } else if (remoteCaret != null && remoteCaret != caret &&
+                System.currentTimeMillis() - lastLocalCaretAt > 1500
+            ) {
+                // キャレット位置だけの同期（タップした行・位置が他の端末にも伝わる）。
+                // この端末で直前にキャレットを動かしている間だけ競合回避で取り込まない
                 caret = remoteCaret.coerceIn(0, text.length)
                 lastSentCaret = caret
+                LogStore.add("メモ", "キャレットを受信しました（位置 " + caret + "）")
                 onRemoteUpdate?.invoke()
             }
         }
@@ -86,6 +93,7 @@ object MemoStore {
     fun setLocal(ctx: Context, newText: String, newCaret: Int) {
         text = newText
         caret = newCaret.coerceIn(0, text.length)
+        lastLocalCaretAt = System.currentTimeMillis()
         persist(ctx)
         dirty = true
         onSyncState?.invoke("同期待ち…")
@@ -129,6 +137,7 @@ object MemoStore {
     /** キャレット位置だけを移動して同期する（タップやカーソル移動用、250msデバウンス）。 */
     fun setCaret(ctx: Context, pos: Int) {
         caret = pos.coerceIn(0, text.length)
+        lastLocalCaretAt = System.currentTimeMillis()
         if (caret == lastSentCaret) return
         pendingCaret?.let { handler.removeCallbacks(it) }
         val r = Runnable { flushCaret(ctx) }
@@ -147,7 +156,10 @@ object MemoStore {
                 "updatedAt" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()
-        ).addOnSuccessListener { lastSentCaret = c }
+        ).addOnSuccessListener {
+            lastSentCaret = c
+            LogStore.add("メモ", "キャレットを送信しました（位置 " + c + "）")
+        }
     }
 
     fun saveFont(ctx: Context) {

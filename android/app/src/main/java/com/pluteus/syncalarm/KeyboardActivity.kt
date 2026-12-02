@@ -34,6 +34,7 @@ class KeyboardActivity : AppCompatActivity() {
     private var shiftMode = 0 // 0=オフ / 1=次の1文字だけ / 2=CAPS
     private var lastShiftTap = 0L
     private var applyingOs = false
+    private var lastOsEditAt: Long = 0 // OS入力欄をこの端末で最後に編集した時刻
     private val blinkHandler = Handler(Looper.getMainLooper())
     private var caretVisible = true
     private val blinkRunnable = object : Runnable {
@@ -61,6 +62,7 @@ class KeyboardActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 if (applyingOs) return
+                lastOsEditAt = System.currentTimeMillis()
                 val r = lineRange()
                 val newLine = s?.toString() ?: ""
                 val sel = binding.kbdOsInput.selectionStart.coerceAtLeast(0)
@@ -100,7 +102,10 @@ class KeyboardActivity : AppCompatActivity() {
         super.onResume()
         MemoStore.onRemoteUpdate = {
             renderLine()
-            if (mode == "os" && !binding.kbdOsInput.hasFocus()) syncOsInput()
+            // OS入力欄にフォーカスがあっても、この端末で操作していない間はリモートのキャレット・行を反映する
+            if (mode == "os" && (!binding.kbdOsInput.hasFocus() ||
+                    System.currentTimeMillis() - lastOsEditAt > 1000)
+            ) syncOsInput()
         }
         caretVisible = true
         renderLine()

@@ -57,7 +57,8 @@ class MemoActivity : AppCompatActivity() {
         edit.setOnTouchListener { _, e ->
             scaleDetector.onTouchEvent(e)
             if (e.actionMasked == MotionEvent.ACTION_UP) {
-                MemoStore.setCaret(this@MemoActivity, edit.selectionStart.coerceAtLeast(0))
+                // EditText 側のカーソル配置が終わってから位置を読む
+                edit.post { MemoStore.setCaret(this@MemoActivity, edit.selectionStart.coerceAtLeast(0)) }
             }
             false // EditText 本来のスクロール・選択操作は妨げない
         }
