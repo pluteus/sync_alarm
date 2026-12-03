@@ -34,6 +34,43 @@ object HoloCache {
         return File(dir(ctx, kind), name)
     }
 
+    /** モデルのサムネイル（同名 .png）の保存先。 */
+    fun thumbFile(ctx: Context, modelFile: String): File {
+        val raw = modelFile.replace(Regex("(?i)\\.vrm$"), "") + ".png"
+        return File(dir(ctx, "thumbs"), File(raw).name)
+    }
+
+    /** サムネイルをダウンロードして保存する。成功したらそのファイルを返す。 */
+    fun downloadThumb(ctx: Context, modelFile: String): File? {
+        val target = thumbFile(ctx, modelFile)
+        if (target.exists() && target.length() > 0) return target
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        return try {
+            val conn = URL(VrmList.thumbUrl(modelFile)).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10000
+            conn.readTimeout = 20000
+            conn.instanceFollowRedirects = true
+            conn.connect()
+            if (conn.responseCode != 200) return null
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { out -> input.copyTo(out) }
+            }
+            if (tmp.length() <= 0) {
+                tmp.delete()
+                return null
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                return null
+            }
+            target
+        } catch (e: Exception) {
+            try { tmp.delete() } catch (e2: Exception) { }
+            null
+        }
+    }
+
     fun list(ctx: Context, kind: String): List<File> =
         dir(ctx, kind).listFiles()
             ?.filter { it.isFile && it.length() > 0 && !it.name.endsWith(".tmp") }

@@ -156,8 +156,11 @@ class HoloActivity : AppCompatActivity() {
             v.put("rotY", (view["rotY"] as? Number)?.toDouble() ?: 0.0)
             v.put("zoom", (view["zoom"] as? Number)?.toDouble() ?: 1.0)
             v.put("pan", (view["pan"] as? Number)?.toDouble() ?: 0.0)
+            v.put("offX", (view["offX"] as? Number)?.toDouble() ?: 0.0)
+            v.put("offZ", (view["offZ"] as? Number)?.toDouble() ?: 0.0)
             json.put("view", v)
         }
+        json.put("anchor", (data["anchor"] as? String) ?: "feet")
         // 次モーション一斉切替用：準備要求・準備完了・表示中端末
         val prep = data["prep"] as? Map<*, *>
         if (prep != null) {
@@ -209,7 +212,9 @@ class HoloActivity : AppCompatActivity() {
                 val view = mapOf(
                     "rotY" to o.optDouble("rotY", 0.0),
                     "zoom" to o.optDouble("zoom", 1.0),
-                    "pan" to o.optDouble("pan", 0.0)
+                    "pan" to o.optDouble("pan", 0.0),
+                    "offX" to o.optDouble("offX", 0.0),
+                    "offZ" to o.optDouble("offZ", 0.0)
                 )
                 Repo.holoDoc(uid)?.set(
                     mapOf("view" to view, "viewBy" to Prefs.deviceId(this@HoloActivity)),

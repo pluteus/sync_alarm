@@ -37,6 +37,7 @@ function nowSrv(){ return Date.now() + offsetMs; }
 
 let THREE, H = null, loadSeq = 0;
 let viewRotY = 0, viewZoom = 1, viewPan = 0, viewDirty = false, viewTimer = 0, dragging = false;
+let viewOffX = 0, viewOffZ = 0; // 全カメラ共通の移動量（頭上から見た平面上のオフセット）
 let motionList = [];
 let playedSeq = 0;       // 再生中のモーションの seq
 let prepared = null;     // {name, seq, clip} 次モーションの先行読み込み済みクリップ
@@ -83,8 +84,8 @@ function applyCamera(){
   h.visH = 2 * dist * Math.tan(vfov / 2);
   const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
   const d = dirs[(S && S.position) || "front"] || dirs.front;
-  h.camera.position.set(d[0]*dist, anchorY, d[2]*dist);
-  h.camera.lookAt(0, anchorY, 0);
+  h.camera.position.set(d[0]*dist + viewOffX, anchorY, d[2]*dist + viewOffZ);
+  h.camera.lookAt(viewOffX, anchorY, viewOffZ);
   h.camera.updateProjectionMatrix();
 }
 function applyTransform(){
@@ -265,16 +266,31 @@ function scheduleViewWrite(){
     viewTimer = 0;
     if(!viewDirty) return;
     viewDirty = false;
-    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan })); }catch(_){}
+    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan, offX:viewOffX, offZ:viewOffZ })); }catch(_){}
   }, 180);
+}
+/* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
+function resetView(){
+  viewRotY = 0; viewZoom = 1;
+  viewPan = (S && S.anchor === "head") ? 1 : 0;
+  viewOffX = 0; viewOffZ = 0;
+  viewDirty = true; applyTransform(); scheduleViewWrite();
+  setStatus("カメラを初期化しました");
 }
 function attachGestures(el){
   const pointers = new Map();
   let lastDist = 0;
+  let lastCx = 0, lastCy = 0;
   let downAt = 0, downX = 0, downY = 0;
+  let tapTimer = 0, lastTapAt = 0;
   el.addEventListener("pointerdown", (e)=>{
     if(pointers.size === 0){ downAt = Date.now(); downX = e.clientX; downY = e.clientY; }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if(pointers.size === 2){
+      const pts = [...pointers.values()];
+      lastCx = (pts[0].x + pts[1].x) / 2; lastCy = (pts[0].y + pts[1].y) / 2;
+      lastDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
     dragging = true;
     try{ el.setPointerCapture(e.pointerId); }catch(_){}
   });
@@ -283,6 +299,7 @@ function attachGestures(el){
     const prev = pointers.get(e.pointerId);
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 1){
+      if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
       viewRotY += (e.clientX - prev.x) * 0.012;
       if(H && H.height > 0){
         const pxH = el.clientHeight || window.innerHeight;
@@ -293,18 +310,40 @@ function attachGestures(el){
     } else if(pointers.size === 2){
       const pts = [...pointers.values()];
       const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
       if(lastDist > 0 && d > 0){
-        viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
-        viewDirty = true; applyTransform(); scheduleViewWrite();
+        const pinch = d - lastDist;
+        const cdx = cx - lastCx, cdy = cy - lastCy;
+        if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
+          viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
+          viewDirty = true; applyTransform(); scheduleViewWrite();
+        } else if(S && S.position === "front" && H && H.height > 0){
+          // 正面端末の2本指スワイプ：4つのカメラを頭上から見た平面上で一斉に移動する
+          const pxH = el.clientHeight || window.innerHeight;
+          const scale = (H.visH || H.height * 2) / pxH;
+          const lim = H.height * 3;
+          viewOffX = Math.min(lim, Math.max(-lim, viewOffX + cdx * scale));
+          viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + cdy * scale));
+          viewDirty = true; applyTransform(); scheduleViewWrite();
+        }
       }
-      lastDist = d;
+      lastDist = d; lastCx = cx; lastCy = cy;
     }
   });
   const end = (e)=>{
-    // タップ（短く・ほぼ動かさず・1本指）＝次のモーションへ
+    // タップ（短く・ほぼ動かさず・1本指）：1回＝次のモーション、素早く2回（ダブルタップ）＝カメラ初期化
     if(pointers.size === 1 && pointers.has(e.pointerId)
       && Date.now() - downAt < 300 && Math.hypot(e.clientX - downX, e.clientY - downY) < 12){
-      requestNext();
+      const now = Date.now();
+      if(now - lastTapAt < 350){
+        lastTapAt = 0;
+        if(tapTimer){ clearTimeout(tapTimer); tapTimer = 0; }
+        resetView();
+      } else {
+        lastTapAt = now;
+        if(tapTimer) clearTimeout(tapTimer);
+        tapTimer = setTimeout(()=>{ tapTimer = 0; requestNext(); }, 330);
+      }
     }
     pointers.delete(e.pointerId);
     if(pointers.size < 2) lastDist = 0;
@@ -326,6 +365,8 @@ window.HoloApp = {
         if(typeof S.view.rotY === "number") viewRotY = S.view.rotY;
         if(typeof S.view.zoom === "number") viewZoom = S.view.zoom;
         if(typeof S.view.pan === "number") viewPan = Math.min(1, Math.max(0, S.view.pan));
+        viewOffX = typeof S.view.offX === "number" ? S.view.offX : 0;
+        viewOffZ = typeof S.view.offZ === "number" ? S.view.offZ : 0;
       }
       applyTransform();
       if(S.model) await loadModel(S.model);

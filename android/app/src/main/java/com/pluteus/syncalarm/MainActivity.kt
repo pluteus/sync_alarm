@@ -17,8 +17,14 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
+import android.graphics.BitmapFactory
+import android.view.Gravity
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.GridLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.TimePicker
@@ -248,9 +254,10 @@ class MainActivity : AppCompatActivity() {
                 mapOf(
                     "active" to true,
                     "model" to (model ?: "AliciaSolid.vrm"),
+                    "anchor" to (anchor ?: "feet"),
                     "motion" to null,
                     "prep" to null,
-                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan),
+                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0),
                     "viewBy" to Prefs.deviceId(this@MainActivity),
                     "startedBy" to Prefs.deviceName(this@MainActivity),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -765,13 +772,99 @@ class MainActivity : AppCompatActivity() {
         dlg.syncTimeBtn.text = if (Prefs.lang(this) == "en") "Sync time (all devices)" else "時刻を同期（全端末）"
         dlg.batteryBtn.text = if (Prefs.lang(this) == "en") "Exclude from battery optimization" else "電池の最適化から除外する"
         dlg.autostartBtn.text = if (Prefs.lang(this) == "en") "Autostart / background permission (maker settings)" else "自動起動・バックグラウンド許可（メーカー設定）"
+        val en = Prefs.lang(this) == "en"
+        dlg.tabHoloBtn.text = if (en) "Holo" else "ホロ"
+        dlg.holoAnchorLabel.text = if (en) "Head/feet anchor (synced)" else "頭足配置（全端末で同期）"
+        dlg.holoAnchorFeetBtn.text = if (en) "Feet center" else "足が中心"
+        dlg.holoAnchorHeadBtn.text = if (en) "Head center" else "頭が中心"
+        dlg.holoPosLabel.text = if (en) "This device's position" else "端末の平面配置位置（この端末のみ）"
+        dlg.holoPosFrontBtn.text = if (en) "Front" else "正面"
+        dlg.holoPosBackBtn.text = if (en) "Back" else "背面"
+        dlg.holoPosRightBtn.text = if (en) "Right" else "右側"
+        dlg.holoPosLeftBtn.text = if (en) "Left" else "左側"
+        dlg.holoModelLabel.text = if (en) "🧍 VRM model (synced)" else "🧍 VRMモデル（全端末で同期）"
+        dlg.holoModelPickBtn.text = if (en) "Choose from thumbnails" else "サムネイルから選ぶ"
+    }
+
+    /** VRMモデルをサムネイル一覧から選ぶ（VRMちゃんと！と同じ同名 .png サムネイル）。 */
+    private fun showVrmThumbPicker(current: String, onPicked: (String) -> Unit) {
+        val en = Prefs.lang(this) == "en"
+        Toast.makeText(this, if (en) "Loading model list…" else "モデル一覧を読み込み中…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val entries = VrmList.fetch(this@MainActivity)
+            val cellPx = (resources.displayMetrics.widthPixels * 0.26).toInt()
+            val grid = GridLayout(this@MainActivity).apply {
+                columnCount = 3
+                setPadding(24, 16, 24, 16)
+            }
+            val scroll = ScrollView(this@MainActivity).apply { addView(grid) }
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setTitle(if (en) "🧍 Choose a VRM model" else "🧍 VRMモデルを選ぶ")
+                .setView(scroll)
+                .setNegativeButton(Lang.s(this@MainActivity, "キャンセル"), null)
+                .create()
+            fun cell(value: String, label: String, modelFile: String?) {
+                val col = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(8, 8, 8, 8)
+                    layoutParams = GridLayout.LayoutParams().apply { width = cellPx + 16 }
+                }
+                val img = ImageView(this@MainActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(cellPx, cellPx)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.panel2))
+                }
+                val fb = TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                    layoutParams = LinearLayout.LayoutParams(cellPx, cellPx)
+                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.panel2))
+                    visibility = View.GONE
+                }
+                val name = TextView(this@MainActivity).apply {
+                    text = (if (value == current) "▶ " else "") + label
+                    textSize = 10.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text))
+                }
+                if (modelFile != null) {
+                    col.addView(img)
+                    col.addView(fb)
+                    lifecycleScope.launch {
+                        val f = withContext(Dispatchers.IO) { HoloCache.downloadThumb(this@MainActivity, modelFile) }
+                        val bmp = if (f != null) withContext(Dispatchers.IO) {
+                            try { BitmapFactory.decodeFile(f.absolutePath) } catch (e: Exception) { null }
+                        } else null
+                        if (bmp != null) img.setImageBitmap(bmp) else { img.visibility = View.GONE; fb.visibility = View.VISIBLE }
+                    }
+                } else {
+                    fb.visibility = View.VISIBLE
+                    col.addView(fb)
+                }
+                col.addView(name)
+                col.setOnClickListener {
+                    onPicked(value)
+                    dialog.dismiss()
+                }
+                grid.addView(col)
+            }
+            cell("", if (en) "(Not selected: AliciaSolid.vrm)" else "（未選択：AliciaSolid.vrm）", null)
+            for (e in entries) cell(e, e, e)
+            if (entries.isEmpty()) {
+                Toast.makeText(this@MainActivity, if (en) "Could not load the model list" else "モデル一覧を取得できませんでした", Toast.LENGTH_LONG).show()
+            }
+            dialog.show()
+        }
     }
 
     private fun showSettingsDialog() {
         val dlg = DialogSettingsBinding.inflate(LayoutInflater.from(this))
         // タブ切り替え（標準／確実に鳴らすための許可／接続中の端末／表示言語設定）
-        val tabBtns = listOf(dlg.tabStdBtn, dlg.tabPermBtn, dlg.tabDevBtn, dlg.tabLangBtn)
-        val tabSecs = listOf(dlg.secStd, dlg.secPerm, dlg.secDev, dlg.secLang)
+        val tabBtns = listOf(dlg.tabStdBtn, dlg.tabPermBtn, dlg.tabDevBtn, dlg.tabLangBtn, dlg.tabHoloBtn)
+        val tabSecs = listOf(dlg.secStd, dlg.secPerm, dlg.secDev, dlg.secLang, dlg.secHolo)
         fun selectTab(i: Int) {
             tabSecs.forEachIndexed { j, sec -> sec.visibility = if (i == j) View.VISIBLE else View.GONE }
             tabBtns.forEachIndexed { j, btn -> btn.alpha = if (i == j) 1f else 0.55f }
@@ -801,6 +894,58 @@ class MainActivity : AppCompatActivity() {
             applyLanguage()
         }
         applyDialogLang(dlg)
+        // ホログラム設定（モデル・頭足配置は全端末で同期、配置位置はこの端末のみ）
+        var holoAnchorCur = "feet"
+        var holoModelCur = ""
+        fun refreshHolo() {
+            val en = Prefs.lang(this) == "en"
+            dlg.holoAnchorFeetBtn.alpha = if (holoAnchorCur == "head") 0.55f else 1f
+            dlg.holoAnchorHeadBtn.alpha = if (holoAnchorCur == "head") 1f else 0.55f
+            val pos = Prefs.holoPosition(this)
+            dlg.holoPosFrontBtn.alpha = if (pos == "front") 1f else 0.55f
+            dlg.holoPosBackBtn.alpha = if (pos == "back") 1f else 0.55f
+            dlg.holoPosRightBtn.alpha = if (pos == "right") 1f else 0.55f
+            dlg.holoPosLeftBtn.alpha = if (pos == "left") 1f else 0.55f
+            dlg.holoModelName.text = when {
+                holoModelCur.isEmpty() -> if (en) "(Not selected: AliciaSolid.vrm)" else "（未選択：AliciaSolid.vrm）"
+                holoModelCur.startsWith("local:") -> "📁 " + holoModelCur.removePrefix("local:")
+                else -> holoModelCur
+            }
+        }
+        refreshHolo()
+        val holoUid = Repo.uid()
+        if (holoUid != null) {
+            lifecycleScope.launch {
+                val (m, a) = Repo.fetchHoloSettings(holoUid)
+                holoModelCur = m ?: ""
+                holoAnchorCur = if (a == "head") "head" else "feet"
+                refreshHolo()
+            }
+        }
+        fun writeAnchor(anchor: String) {
+            holoAnchorCur = anchor
+            refreshHolo()
+            val u = Repo.uid() ?: return
+            lifecycleScope.launch {
+                Repo.writeHoloSettings(u, mapOf("holoAnchor" to anchor), Prefs.deviceName(this@MainActivity))
+            }
+        }
+        dlg.holoAnchorFeetBtn.setOnClickListener { writeAnchor("feet") }
+        dlg.holoAnchorHeadBtn.setOnClickListener { writeAnchor("head") }
+        dlg.holoPosFrontBtn.setOnClickListener { Prefs.setHoloPosition(this, "front"); refreshHolo() }
+        dlg.holoPosBackBtn.setOnClickListener { Prefs.setHoloPosition(this, "back"); refreshHolo() }
+        dlg.holoPosRightBtn.setOnClickListener { Prefs.setHoloPosition(this, "right"); refreshHolo() }
+        dlg.holoPosLeftBtn.setOnClickListener { Prefs.setHoloPosition(this, "left"); refreshHolo() }
+        dlg.holoModelPickBtn.setOnClickListener {
+            showVrmThumbPicker(holoModelCur) { picked ->
+                holoModelCur = picked
+                refreshHolo()
+                val u = Repo.uid() ?: return@showVrmThumbPicker
+                lifecycleScope.launch {
+                    Repo.writeHoloSettings(u, mapOf("holoModel" to picked), Prefs.deviceName(this@MainActivity))
+                }
+            }
+        }
         dlg.deviceNameInput.setText(Prefs.deviceName(this))
         dlg.saveDeviceBtn.setOnClickListener {
             Prefs.setDeviceName(this, dlg.deviceNameInput.text.toString().trim().ifEmpty { Build.MODEL ?: "Android" })

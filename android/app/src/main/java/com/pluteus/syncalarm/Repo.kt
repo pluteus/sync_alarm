@@ -42,6 +42,13 @@ object Repo {
         return d.getString("holoModel") to d.getString("holoAnchor")
     }
 
+    /** ホログラム設定（holoModel / holoAnchor）を全端末で同期する形で書く。 */
+    suspend fun writeHoloSettings(uid: String, patch: Map<String, Any?>, by: String) {
+        val m = HashMap<String, Any?>(patch)
+        m["holoUpdatedBy"] = by
+        settingsDoc(uid)?.set(m, com.google.firebase.firestore.SetOptions.merge())?.await()
+    }
+
     fun devicesCol(uid: String): CollectionReference? =
         db()?.collection("users")?.document(uid)?.collection("devices")
 
