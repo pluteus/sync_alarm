@@ -84,6 +84,14 @@
   .storage-row .ssize{flex:none;font-size:12px;color:var(--muted)}
   .storage-row .sbadge{flex:none;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:2px 6px}
   #storageStatus{margin:10px 12px calc(12px + env(safe-area-inset-bottom));font-size:12.5px;color:var(--muted);min-height:16px}
+  .thumb-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0 4px}
+  .thumb-item{cursor:pointer}
+  .thumb-box{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--panel2);border:2px solid transparent}
+  .thumb-item.sel .thumb-box{border-color:var(--accent)}
+  .thumb-box img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+  .thumb-fallback{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;font-size:11px;color:var(--muted);padding:6px;word-break:break-all}
+  .thumb-label{font-size:11px;color:var(--muted);margin-top:4px;word-break:break-all;line-height:1.35}
+  .thumb-item.sel .thumb-label{color:var(--text)}
   .ovl-head{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
   .ovl-head .ttl{font-weight:700;font-size:16px}
   .ovl-head .sub{flex:1}
@@ -314,13 +322,13 @@
       <label><input type="radio" name="holoPos" value="left"><span>左側（左側面）</span></label>
     </div>
     <label>🧍 VRMモデル（全端末で同期）</label>
-    <select id="holoModelSel"><option value="">読み込み中…</option></select>
+    <div id="holoModelGrid" class="thumb-grid"></div>
     <p class="sub" id="holoModelHint">モデルを選ぶと各端末にダウンロードされます。</p>
     <div class="row"><button id="vrmFileBtn">📁 端末内のVRMファイルを指定</button></div>
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
     <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
-    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）と再生モーションは全端末で同期し、モーションは自動で切り替わります。表示中の ✕ で全端末いっせいに終了します。</p>
+    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
 </div>
@@ -564,6 +572,7 @@ let holoPending = null;    // {name, seq, clip, startedAtMs} 開始時刻待ち�
 let holoHeartbeatTimer = 0;
 let holoCommitBusy = false;
 let viewRotY = 0, viewZoom = 1, viewDirty = false, viewWriteTimer = null;
+let viewOffX = 0, viewOffZ = 0; // 全カメラ共通の移動量（頭上から見た平面上のオフセット。正面端末の2本指スワイプで操作）
 let viewPan = holoAnchor === "head" ? 1 : 0; // カメラ視点の上下位置（0=足元 … 1=頭。頭足配置で初期位置が決まる）
 
 let holoLoadSeq = 0;
@@ -2123,34 +2132,60 @@ async function loadVrmaList(){
     }).filter(e=> e.file && !e.file.startsWith("#"));
   }catch(_){ vrmaEntries = []; }
 }
+/* VRMモデルのサムネイルURL（VRMちゃんと！と同じ：モデルと同名の .png が vrm/ にある） */
+function vrmThumbUrl(file){
+  return VRM_BASE + encodeURIComponent(file.replace(/\.vrm$/i, "").normalize("NFC") + ".png");
+}
 function renderHoloModelSel(){
-  const sel = $("holoModelSel");
-  if(!sel) return;
-  sel.innerHTML = "";
-  const none = document.createElement("option");
-  none.value = ""; none.textContent = "（未選択：AliciaSolid.vrm）";
-  sel.appendChild(none);
+  const grid = $("holoModelGrid");
+  if(!grid) return;
+  grid.innerHTML = "";
+  const makeItem = (value, label, thumbUrl)=>{
+    const item = document.createElement("div");
+    item.className = "thumb-item" + (holoModel === value ? " sel" : "");
+    const box = document.createElement("div"); box.className = "thumb-box";
+    const fb = document.createElement("div"); fb.className = "thumb-fallback"; fb.textContent = label;
+    if(thumbUrl){
+      const img = document.createElement("img");
+      img.alt = label; img.loading = "lazy";
+      img.addEventListener("error", ()=>{ img.remove(); fb.style.display = "flex"; }, { once:true });
+      img.src = thumbUrl;
+      box.appendChild(img);
+    } else {
+      fb.style.display = "flex";
+    }
+    box.appendChild(fb);
+    const lab = document.createElement("div"); lab.className = "thumb-label";
+    lab.textContent = (holoModel === value ? "▶ " : "") + label;
+    item.append(box, lab);
+    item.addEventListener("click", ()=> selectHoloModel(value));
+    grid.appendChild(item);
+  };
+  // 未選択（＝AliciaSolid.vrm を表示）
+  makeItem("", "（未選択：AliciaSolid.vrm）", null);
   for(const e of vrmEntries){
-    const o = document.createElement("option");
-    o.value = e.file;
-    o.textContent = e.file + (e.author? "（"+e.author+"）" : "");
-    sel.appendChild(o);
+    makeItem(e.file, e.file + (e.author? "（"+e.author+"）" : ""), vrmThumbUrl(e.file));
   }
-  // この端末が持っている端末内ファイルも選択肢に出す
+  // この端末が持っている端末内ファイルも選択肢に出す（サムネイルは無いので名前表示）
   const reg = p2pRegLoad();
   for(const nm of Object.keys(reg.vrm || {})){
-    const val = "local:" + nm;
-    if(vrmEntries.some(e=>e.file===val)) continue;
-    const o = document.createElement("option");
-    o.value = val; o.textContent = vrmLabel(val);
-    sel.appendChild(o);
+    makeItem("local:" + nm, vrmLabel("local:" + nm), null);
   }
   if(holoModel && !vrmEntries.some(e=>e.file===holoModel) && !(reg.vrm && reg.vrm[localBare(holoModel)])){
-    const o = document.createElement("option");
-    o.value = holoModel; o.textContent = vrmLabel(holoModel);
-    sel.appendChild(o);
+    makeItem(holoModel, vrmLabel(holoModel), isLocalName(holoModel) ? null : vrmThumbUrl(holoModel));
   }
-  sel.value = holoModel;
+}
+function selectHoloModel(value){
+  holoModel = value;
+  localStorage.setItem(LS.holoModel, holoModel);
+  renderHoloModelSel();
+  writeHoloSettings({ holoModel: holoModel });
+  updateHoloModelHint();
+  // 表示中なら全端末のモデルも切り替える
+  if(fb && user && holoState && holoState.active){
+    const { fsM } = fb; const r = refs();
+    fsM.setDoc(r.holoStateDoc, { model: holoModel || "AliciaSolid.vrm" }, { merge:true }).catch(()=>{});
+  }
 }
 async function vrmCached(name){
   try{ const c = await caches.open(VRM_CACHE); return !!(await c.match(vrmCacheKey(name))); }catch(_){ return false; }
@@ -2243,8 +2278,8 @@ function holoApplyCamera(){
   h.visH = 2 * dist * Math.tan(vfov / 2); // 現在の見える範囲の高さ（上下スワイプの換算用）
   const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
   const d = dirs[holoPosition] || dirs.front;
-  h.camera.position.set(d[0]*dist, anchorY, d[2]*dist);
-  h.camera.lookAt(0, anchorY, 0);
+  h.camera.position.set(d[0]*dist + viewOffX, anchorY, d[2]*dist + viewOffZ);
+  h.camera.lookAt(viewOffX, anchorY, viewOffZ);
   h.camera.updateProjectionMatrix();
 }
 function holoApplyTransform(){
@@ -2482,6 +2517,8 @@ function handleHoloState(){
       viewRotY = typeof s.view.rotY === "number" ? s.view.rotY : 0;
       viewZoom = typeof s.view.zoom === "number" ? s.view.zoom : 1;
       if(typeof s.view.pan === "number") viewPan = Math.min(1, Math.max(0, s.view.pan));
+      viewOffX = typeof s.view.offX === "number" ? s.view.offX : 0;
+      viewOffZ = typeof s.view.offZ === "number" ? s.view.offZ : 0;
       holoApplyTransform();
     }
     if(!holoShowing){ holoEnter(); return; }
@@ -2509,17 +2546,32 @@ function holoScheduleViewWrite(){
     if(!fb || !user) return;
     try{
       const { fsM } = fb; const r = refs();
-      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, zoom: viewZoom, pan: viewPan }, viewBy: deviceId }, { merge:true });
+      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, zoom: viewZoom, pan: viewPan, offX: viewOffX, offZ: viewOffZ }, viewBy: deviceId }, { merge:true });
     }catch(_){}
   }, 180);
+}
+/* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
+function holoResetView(){
+  viewRotY = 0; viewZoom = 1;
+  viewPan = holoAnchor === "head" ? 1 : 0;
+  viewOffX = 0; viewOffZ = 0;
+  viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  holoSetStatus("カメラを初期化しました");
 }
 function holoAttachGestures(el){
   const pointers = new Map();
   let lastDist = 0;
+  let lastCx = 0, lastCy = 0; // 2本指の重心（前回位置）
   let downAt = 0, downX = 0, downY = 0;
+  let tapTimer = 0, lastTapAt = 0;
   el.addEventListener("pointerdown", (e)=>{
     if(pointers.size === 0){ downAt = Date.now(); downX = e.clientX; downY = e.clientY; }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if(pointers.size === 2){
+      const pts = [...pointers.values()];
+      lastCx = (pts[0].x + pts[1].x) / 2; lastCy = (pts[0].y + pts[1].y) / 2;
+      lastDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
     holoDragging = true;
     try{ el.setPointerCapture(e.pointerId); }catch(_){}
   });
@@ -2528,6 +2580,8 @@ function holoAttachGestures(el){
     const prev = pointers.get(e.pointerId);
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 1){
+      // ドラッグし始めたら、保留中のタップ（次モーション）は取り消す
+      if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
       viewRotY += (e.clientX - prev.x) * 0.012;
       // 上下スワイプ：カメラ視点を体の上下へ移動（足が中心なら下→上、頭が中心なら上→下）
       if(H && H.height > 0){
@@ -2539,21 +2593,44 @@ function holoAttachGestures(el){
     } else if(pointers.size === 2){
       const pts = [...pointers.values()];
       const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
       if(lastDist > 0 && d > 0){
-        viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
-        viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+        const pinch = d - lastDist;              // 指の間隔の変化（ピンチ）
+        const cdx = cx - lastCx, cdy = cy - lastCy; // 重心の移動（スワイプ）
+        if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
+          // ピンチが主：ズーム
+          viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
+          viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+        } else if(holoPosition === "front" && H && H.height > 0){
+          // 正面端末の2本指スワイプ：4つのカメラを頭上から見た平面上で一斉に移動する
+          const pxH = el.clientHeight || window.innerHeight;
+          const scale = (H.visH || H.height * 2) / pxH;
+          const lim = H.height * 3;
+          viewOffX = Math.min(lim, Math.max(-lim, viewOffX + cdx * scale));
+          viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + cdy * scale));
+          viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+        }
       }
-      lastDist = d;
+      lastDist = d; lastCx = cx; lastCy = cy;
     }
   });
   const end = (e)=>{
-    // タップ（短く・ほぼ動かさず・1本指）＝次のモーションへ
+    // タップ（短く・ほぼ動かさず・1本指）：1回＝次のモーション、素早く2回（ダブルタップ）＝カメラ初期化
     if(pointers.size === 1 && pointers.has(e.pointerId)
       && Date.now() - downAt < 300 && Math.hypot(e.clientX - downX, e.clientY - downY) < 12){
-      holoTapNext();
+      const now = Date.now();
+      if(now - lastTapAt < 350){
+        lastTapAt = 0;
+        if(tapTimer){ clearTimeout(tapTimer); tapTimer = 0; }
+        holoResetView();
+      } else {
+        lastTapAt = now;
+        if(tapTimer) clearTimeout(tapTimer);
+        tapTimer = setTimeout(()=>{ tapTimer = 0; holoTapNext(); }, 330);
+      }
     }
     pointers.delete(e.pointerId);
-    if(pointers.size < 2) lastDist = 0;
+    if(pointers.size < 2){ lastDist = 0; }
     if(pointers.size === 0){ holoDragging = false; if(viewDirty) holoScheduleViewWrite(); }
   };
   el.addEventListener("pointerup", end);
@@ -2621,31 +2698,22 @@ $("holoPosPick").addEventListener("change", (e)=>{
     holoApplyCamera();
   }
 });
-$("holoModelSel").addEventListener("change", ()=>{
-  holoModel = $("holoModelSel").value;
-  localStorage.setItem(LS.holoModel, holoModel);
-  writeHoloSettings({ holoModel: holoModel });
-  updateHoloModelHint();
-  // 表示中なら全端末のモデルも切り替える
-  if(fb && user && holoState && holoState.active){
-    const { fsM } = fb; const r = refs();
-    fsM.setDoc(r.holoStateDoc, { model: holoModel || "AliciaSolid.vrm" }, { merge:true }).catch(()=>{});
-  }
-});
+
 $("holoBtn").addEventListener("click", async ()=>{
   if(!fb || !user) return;
   const { fsM } = fb; const r = refs();
   if(!vrmaEntries.length) await loadVrmaList();
   const first = vrmaEntries.length ? vrmaEntries[Math.floor(Math.random() * vrmaEntries.length)].file : "";
   const model = holoModel || (vrmEntries.some(e=>e.file === "AliciaSolid.vrm") ? "AliciaSolid.vrm" : (vrmEntries[0] ? vrmEntries[0].file : "AliciaSolid.vrm"));
-  viewRotY = 0; viewZoom = 1;
+  viewRotY = 0; viewZoom = 1; viewOffX = 0; viewOffZ = 0;
   viewPan = holoAnchor === "head" ? 1 : 0; // 視点は頭足配置の中心から始める
   await fsM.setDoc(r.holoStateDoc, {
     active: true,
     model: model,
+    anchor: holoAnchor,
     motion: first ? { name: first, startedAtMs: nowSrv(), seq: 1 } : null,
     prep: null,
-    view: { rotY: 0, zoom: 1, pan: viewPan },
+    view: { rotY: 0, zoom: 1, pan: viewPan, offX: 0, offZ: 0 },
     viewBy: deviceId,
     startedBy: deviceName || "端末",
     updatedAt: fsM.serverTimestamp()
