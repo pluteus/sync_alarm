@@ -14,6 +14,7 @@ object Prefs {
     private const val KEY_LOCAL_FILES = "localBgmFiles"
     private const val KEY_LANG = "lang"
     private const val KEY_THEME = "uiTheme"
+    private const val KEY_MEMO_RES_W = "memoResW"
     private const val KEY_SEC_CLOSED = "secClosed"
     private const val KEY_TIMER_H = "lastTimerHours"
     private const val KEY_TIMER_M = "lastTimerMinutes"
@@ -84,6 +85,13 @@ object Prefs {
 
     fun setUiTheme(ctx: Context, theme: String) {
         sp(ctx).edit().putString(KEY_THEME, if (theme == "light") "light" else "dark").apply()
+    }
+
+    /** メモ画面の計算結果列の幅（dp、この端末のみ）。 */
+    fun memoResW(ctx: Context): Float = sp(ctx).getFloat(KEY_MEMO_RES_W, 122f)
+
+    fun setMemoResW(ctx: Context, wDp: Float) {
+        sp(ctx).edit().putFloat(KEY_MEMO_RES_W, wDp).apply()
     }
 
     /** メイン画面で折りたたまれているセクション（"a"=アラーム / "t"=タイマー）。既定は全て表示。 */

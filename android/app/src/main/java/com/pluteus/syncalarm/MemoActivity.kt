@@ -130,6 +130,32 @@ class MemoActivity : AppCompatActivity() {
             false // EditText 本来のスクロール・選択操作は妨げない
         }
 
+        // 結果列の幅：本文との区切り（垂直バー）を左右にドラッグして変更する（端末ごとに保存）
+        val density = resources.displayMetrics.density
+        binding.memoResultsScroll.layoutParams = binding.memoResultsScroll.layoutParams.apply {
+            width = (Prefs.memoResW(this@MemoActivity) * density).toInt()
+        }
+        var divStartX = 0f
+        var divStartW = 0
+        binding.memoDivider.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    divStartX = e.rawX
+                    divStartW = binding.memoResultsScroll.layoutParams.width
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val parentW = (binding.memoResultsScroll.parent as? android.view.View)?.width ?: 0
+                    val maxW = if (parentW > 0) parentW - (200 * density).toInt() else Int.MAX_VALUE
+                    val nw = (divStartW - (e.rawX - divStartX).toInt()).coerceIn((56 * density).toInt(), maxW)
+                    binding.memoResultsScroll.layoutParams = binding.memoResultsScroll.layoutParams.apply { width = nw }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    Prefs.setMemoResW(this, binding.memoResultsScroll.layoutParams.width / density)
+                }
+            }
+            true
+        }
+
         binding.memoCloseBtn.setOnClickListener { finish() }
         MemoStore.onSyncState = { msg -> binding.memoSyncState.text = msg }
     }

@@ -86,11 +86,23 @@
             android:textColorHint="@color/muted"
             android:textSize="18sp" />
 
+        <FrameLayout
+            android:id="@+id/memoDivider"
+            android:layout_width="14dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp">
+
+            <View
+                android:layout_width="3dp"
+                android:layout_height="match_parent"
+                android:layout_gravity="center_horizontal"
+                android:background="@color/line" />
+        </FrameLayout>
+
         <ScrollView
             android:id="@+id/memoResultsScroll"
             android:layout_width="122dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
             android:background="@drawable/card_bg"
             android:scrollbars="none">
 

@@ -91,7 +91,8 @@ object MemoStore {
     }
 
     fun setLocal(ctx: Context, newText: String, newCaret: Int) {
-        text = newText
+        // 行の挿入・削除があったら $参照の行番号を自動修正する（数式メモ帳と同じ）
+        text = MemoCalc.fixRefs(text, newText)
         caret = newCaret.coerceIn(0, text.length)
         lastLocalCaretAt = System.currentTimeMillis()
         persist(ctx)
