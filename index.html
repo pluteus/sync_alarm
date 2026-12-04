@@ -335,7 +335,7 @@
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
     <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
-    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの丸印）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。表示中の ✕ で全端末いっせいに終了します。</p>
+    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
 </div>
@@ -2290,17 +2290,38 @@ async function ensureHoloEngine(){
   const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 4, 3); scene.add(key);
   const fill = new THREE.DirectionalLight(0xaac4ff, 1.0); fill.position.set(-3, 2, -3); scene.add(fill);
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-  // 頭上表示用：四方向カメラの位置マーカー（キャラとの位置関係の確認用。頭上表示のときだけ見える）
+  // 頭上表示用：四方向カメラのマーカー（キャラとの位置関係の確認用。頭上表示のときだけ見える）
+  // 各カメラは「位置の丸印＋キャラ方向を向いた扇形（画角）」で表す。扇形の幾何は画角が変わったら作り直す。
   const camMarkers = (()=>{
     const group = new THREE.Group(); group.visible = false;
-    const mk = (color)=>{ const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), new THREE.MeshBasicMaterial({ color })); group.add(m); return m; };
-    const front = mk(0x4da3ff), back = mk(0xff5d7a), right = mk(0xffc44d), left = mk(0x52e0a4);
+    const fanGeo = (half)=>{
+      const seg = 24, verts = [0, 0.02, 0], idx = [];
+      for(let i = 0; i <= seg; i++){
+        const a = -half + 2 * half * i / seg;
+        verts.push(Math.sin(a), 0.02, -Math.cos(a));
+      }
+      for(let i = 1; i <= seg; i++) idx.push(0, i, i + 1);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+      g.setIndex(idx);
+      return g;
+    };
+    const mkCam = (color)=>{
+      const g = new THREE.Group();
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), new THREE.MeshBasicMaterial({ color }));
+      dot.position.y = 0.03; g.add(dot);
+      const fan = new THREE.Mesh(fanGeo(0.3), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
+      g.add(fan);
+      group.add(g);
+      return { g, dot, fan };
+    };
+    const front = mkCam(0x4da3ff), back = mkCam(0xff5d7a), right = mkCam(0xffc44d), left = mkCam(0x52e0a4);
     const pts = [];
     for(let i = 0; i < 64; i++){ const a = i / 64 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))); }
     const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x5a6a8a }));
     ring.position.y = 0.02; group.add(ring);
     scene.add(group);
-    return { group, front, back, right, left, ring };
+    return { group, front, back, right, left, ring, fanGeo, half: 0.3 };
   })();
   const vrmLoader = new GLTFLoader();
   vrmLoader.register((parser)=> new vrmM.VRMLoaderPlugin(parser));
@@ -2327,24 +2348,31 @@ function holoApplyCamera(){
   dist = Math.max(dist, (h.height * 0.45) / Math.tan(hfov / 2));
   dist /= viewZoom;
   h.visH = 2 * dist * Math.tan(vfov / 2); // 現在の見える範囲の高さ（上下スワイプの換算用）
-  // 四方向カメラのマーカー（頭上表示のときだけ。マーカーはカメラ移動量ぶんキャラからずれて表示される）
+  // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（距離 dist）に置き、
+  // カメラ移動量ぶんキャラからずれて表示されるので、位置関係と画角がそのまま確認できる
   if(h.camMarkers){
-    const g = h.camMarkers.group;
+    const cm = h.camMarkers, g = cm.group;
     g.visible = holoPosition === "top";
     if(g.visible){
-      const r = h.height * 0.95, sc = Math.max(0.7, h.height / 1.6);
+      const r = dist, sc = Math.max(0.7, h.height / 1.6);
       g.position.set(viewOffX, 0, viewOffZ);
-      h.camMarkers.front.position.set(0, 0.03, r);
-      h.camMarkers.back.position.set(0, 0.03, -r);
-      h.camMarkers.right.position.set(r, 0.03, 0);
-      h.camMarkers.left.position.set(-r, 0.03, 0);
-      for(const m of [h.camMarkers.front, h.camMarkers.back, h.camMarkers.right, h.camMarkers.left]) m.scale.setScalar(sc);
-      h.camMarkers.ring.scale.set(r, 1, r);
+      const half = Math.atan(Math.tan(vfov / 2) * h.camera.aspect); // 水平画角の半分
+      if(Math.abs(half - cm.half) > 0.005){
+        cm.half = half;
+        for(const c of [cm.front, cm.back, cm.right, cm.left]){ c.fan.geometry.dispose(); c.fan.geometry = cm.fanGeo(half); }
+      }
+      const place = (c, x, z, rotY)=>{ c.g.position.set(x, 0, z); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc); };
+      place(cm.front, 0, r, 0);
+      place(cm.back, 0, -r, Math.PI);
+      place(cm.right, r, 0, Math.PI / 2);
+      place(cm.left, -r, 0, -Math.PI / 2);
+      cm.ring.scale.set(r, 1, r);
     }
   }
+  h.curDist = dist;
   if(holoPosition === "top"){
-    // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。キャラ全体と四方向カメラの位置関係を見る表示
-    const distT = Math.max((h.height * 1.15) / Math.tan(vfov / 2), (h.height * 0.62) / Math.tan(hfov / 2)) / viewZoom;
+    // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする
+    const distT = Math.max(dist * 1.15 / Math.tan(vfov / 2), dist * 1.15 / Math.tan(hfov / 2));
     h.visH = 2 * distT * Math.tan(vfov / 2);
     h.camera.up.set(0, 0, -1);
     h.camera.position.set(viewOffX, distT, viewOffZ + distT * 0.001);
@@ -2662,7 +2690,7 @@ function holoAttachGestures(el){
         // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
         const pxH = el.clientHeight || window.innerHeight;
         const scale = (H.visH || H.height * 2) / pxH;
-        const lim = H.height * 3;
+        const lim = Math.max(H.height * 3, (H.curDist || 0) * 1.35); // カメラより手前にも置けるよう、実際のカメラ距離より大きく取る
         viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
         viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * scale));
         viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
@@ -2691,7 +2719,7 @@ function holoAttachGestures(el){
           // 正面・頭上端末の2本指スワイプ：4つのカメラを頭上から見た平面上で一斉に移動する
           const pxH = el.clientHeight || window.innerHeight;
           const scale = (H.visH || H.height * 2) / pxH;
-          const lim = H.height * 3;
+          const lim = Math.max(H.height * 3, (H.curDist || 0) * 1.35); // カメラより手前にも置けるよう、実際のカメラ距離より大きく取る
           viewOffX = Math.min(lim, Math.max(-lim, viewOffX + cdx * scale));
           viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + cdy * scale));
           viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
