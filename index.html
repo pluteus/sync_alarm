@@ -485,6 +485,9 @@
     <button class="ovl-close" id="kbdCloseBtn" aria-label="キーボードを閉じる">✕</button>
   </div>
   <div id="kbdLine"></div>
+  <div style="margin:8px 12px 0">
+    <button id="kbdDelLineBtn" class="iconbtn" data-i18n>行を削除</button>
+  </div>
   <input id="kbdOsInput" type="text" autocomplete="off" autocapitalize="off" style="display:none" placeholder="ここに入力（OSキーボード）">
   <div id="kbdTabs">
     <button class="kbd-tab" id="kbdTabOs">OSキーボード</button>
@@ -526,7 +529,7 @@ let lang = localStorage.getItem(LS.lang) === "en" ? "en" : "ja";
 const EN = {
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
   "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
-  "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "残":"left", "くり返し":"repeat", "一回のみ":"One-time",
+  "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "一回のみ":"One-time",
   "（終了）":" (done)", "（ラベルなし）":"(no label)", "このアラームを削除しますか？":"Delete this alarm?", "このタイマーを削除しますか？":"Delete this timer?",
   "タイマーはありません。":"No timers.", "接続中":"Online", "最終確認":"Last seen", "（この端末）":" (this device)", "（名前なし）":"(no name)",
   "標準":"Standard", "確実に鳴らすための許可":"Reliable ringing", "接続中の端末":"Connected devices", "UI設定":"UI", "表示言語":"Language", "テーマ":"Theme", "ダーク":"Dark", "ライト":"Light", "ホログラム":"Hologram",
@@ -1281,7 +1284,36 @@ function memoRenderCalc(){
     rel.appendChild(cell);
   });
   $("memoSum").textContent = has ? ((lang === "en" ? "Total " : "合計 ") + memoFmtN(sum)) : "";
+  memoAutoFitResults(res);
   memoSyncScroll();
+}
+/* 計算結果の「小数点より上」が列幅に収まるよう、必要なら結果列を広げる（自動では縮めない） */
+let memoResW = parseInt(localStorage.getItem(LS.resW) || "118", 10) || 118;
+function memoApplyResW(){ $("memoResults").style.width = memoResW + "px"; }
+function memoAutoFitResults(res){
+  const ctx = memoAutoFitResults.ctx || (memoAutoFitResults.ctx = document.createElement("canvas").getContext("2d"));
+  const ta = $("memoText");
+  ctx.font = Math.max(11, memoFontPx - 1) + "px " + (getComputedStyle(ta).fontFamily || "sans-serif");
+  let maxW = 0;
+  for(const r of res){
+    if(r.type === "number"){
+      const intPart = memoFmtN(r.value).split(".")[0];
+      maxW = Math.max(maxW, ctx.measureText(intPart).width);
+    } else if(r.type === "error"){
+      maxW = Math.max(maxW, ctx.measureText("ERR").width);
+    }
+  }
+  if(!maxW) return;
+  const needed = Math.ceil(maxW) + 22; // 列の左右padding 16 + 枠 2 + 余裕 4
+  if(needed <= memoResW) return;
+  const body = $("memoBody");
+  const maxAllowed = Math.max(56, (body ? body.clientWidth : 360) - 200);
+  const nw = Math.min(maxAllowed, needed);
+  if(nw > memoResW){
+    memoResW = nw;
+    try{ localStorage.setItem(LS.resW, String(nw)); }catch(_){}
+    memoApplyResW();
+  }
 }
 function memoSyncScroll(){
   const ta = $("memoText"); if(!ta) return;
@@ -1378,10 +1410,8 @@ $("memoText").addEventListener("scroll", memoSyncScroll);
 })();
 /* 結果列の幅：本文との区切り（垂直バー）を左右にドラッグして変更する（端末ごとに保存） */
 (function(){
-  const div = $("memoDivider"), rel = $("memoResults"), body = $("memoBody");
-  let w = parseInt(localStorage.getItem(LS.resW) || "118", 10) || 118;
-  const apply = ()=>{ rel.style.width = w + "px"; };
-  apply();
+  const div = $("memoDivider"), body = $("memoBody");
+  memoApplyResW();
   let dragging = false;
   div.addEventListener("pointerdown", (e)=>{
     dragging = true;
@@ -1391,13 +1421,13 @@ $("memoText").addEventListener("scroll", memoSyncScroll);
   div.addEventListener("pointermove", (e)=>{
     if(!dragging) return;
     const r = body.getBoundingClientRect();
-    w = Math.max(56, Math.min(r.width - 200, Math.round(r.right - e.clientX - 15)));
-    apply();
+    memoResW = Math.max(56, Math.min(r.width - 200, Math.round(r.right - e.clientX - 15)));
+    memoApplyResW();
   });
   const end = ()=>{
     if(!dragging) return;
     dragging = false;
-    try{ localStorage.setItem(LS.resW, String(w)); }catch(_){}
+    try{ localStorage.setItem(LS.resW, String(memoResW)); }catch(_){}
   };
   div.addEventListener("pointerup", end);
   div.addEventListener("pointercancel", end);
@@ -1559,7 +1589,37 @@ $("kbdOsInput").addEventListener("keydown", (e)=>{
     kbdInsert("\n");
     syncOsInput(true);
   }
+  // 行頭でのバックスペースは、前の行との間の改行を消して行をつなげる（行削除の代わり）
+  if(e.key === "Backspace" && !e.isComposing){
+    const inp = e.target;
+    if(inp.selectionStart === 0 && inp.selectionEnd === 0){
+      const r = kbdLineRange();
+      if(r.start > 0){
+        e.preventDefault();
+        memoSetLocal(memoStr.slice(0, r.start - 1) + memoStr.slice(r.start), r.start - 1);
+        syncOsInput(true);
+      }
+    }
+  }
 });
+/* 現在の行をまるごと削除する（どちらの入力モードでも使えるボタン） */
+function kbdDeleteLine(){
+  const r = kbdLineRange();
+  let newText, newCaret;
+  if(r.end < memoStr.length){
+    newText = memoStr.slice(0, r.start) + memoStr.slice(r.end + 1);
+    newCaret = r.start;
+  } else if(r.start > 0){
+    newText = memoStr.slice(0, r.start - 1);
+    newCaret = r.start - 1;
+  } else {
+    newText = "";
+    newCaret = 0;
+  }
+  memoSetLocal(newText, newCaret);
+  if(kbdMode === "os") syncOsInput(true);
+}
+$("kbdDelLineBtn").addEventListener("click", kbdDeleteLine);
 ["click", "keyup"].forEach((ev)=>{
   $("kbdOsInput").addEventListener(ev, ()=>{
     const inp = $("kbdOsInput");
@@ -1911,7 +1971,7 @@ function schedulerTick(){
     if(!t.endsAtMs) continue;
     const remain = t.endsAtMs - now;
     const el = document.getElementById("timerRemain-" + t.id);
-    if(el) el.textContent = tx("残") + " " + fmtHMS(remain);
+    if(el) el.textContent = fmtHMS(remain);
     if(remain <= 0){
       const key = "timer:" + t.id + "@" + t.endsAtMs;
       if(!firedKeys()[key]){
@@ -2191,8 +2251,8 @@ function renderTimers(){
     const tm = document.createElement("div"); tm.className = "time"; tm.id = "timerRemain-" + t.id;
     tm.style.fontSize = "24px";
     const standby = !t.endsAtMs; // endsAtMs=0 は「開始待ち」（保存しても始まらず、開始ボタンで始まる）
-    // 行の表記は時:分:秒：開始待ちは設定時間、実行中は「残 H:MM:SS」
-    tm.textContent = standby ? fmtHMS(t.durationMs) : (tx("残") + " " + fmtHMS(t.endsAtMs - now));
+    // 行の表記は時:分:秒：開始待ちは「H:MM:SS 開始 編集 削除」、実行中は「H:MM:SS 停止 編集 削除」
+    tm.textContent = standby ? fmtHMS(t.durationMs) : fmtHMS(t.endsAtMs - now);
     const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = tx("編集");
     edit.addEventListener("click", ()=> openTimerModal(t));
     const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = tx("削除");
@@ -2206,6 +2266,13 @@ function renderTimers(){
         await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: nowSrv() + (t.durationMs || 0), startedBy: deviceName || "端末" });
       });
       row.append(start);
+    } else {
+      const stop = document.createElement("button"); stop.className = "iconbtn"; stop.textContent = tx("停止");
+      stop.addEventListener("click", async ()=>{
+        const { fsM, db } = fb;
+        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: 0 });
+      });
+      row.append(stop);
     }
     row.append(edit, del);
     el.appendChild(row);
