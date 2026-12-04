@@ -232,7 +232,38 @@ class MemoActivity : AppCompatActivity() {
             results.addView(cell)
         }
         binding.memoSum.text = if (has) "合計 " + MemoCalc.fmtN(sum) else ""
+        autoFitResultsWidth(res)
         binding.memoGutterScroll.scrollTo(0, edit.scrollY)
         binding.memoResultsScroll.scrollTo(0, edit.scrollY)
+    }
+
+    /** 計算結果の「小数点より上」が列幅に収まるよう、必要なら結果列を広げる（自動では縮めない）。 */
+    private fun autoFitResultsWidth(res: List<MemoCalc.R>) {
+        val density = resources.displayMetrics.density
+        val paint = android.graphics.Paint().apply {
+            textSize = (MemoStore.fontSp - 1f).coerceAtLeast(11f) * resources.displayMetrics.scaledDensity
+            typeface = binding.memoEdit.typeface
+        }
+        var maxW = 0f
+        for (r in res) {
+            val t = when (r) {
+                is MemoCalc.R.Num -> MemoCalc.fmtN(r.v).split(".")[0]
+                is MemoCalc.R.Err -> "ERR"
+                else -> null
+            } ?: continue
+            val w = paint.measureText(t)
+            if (w > maxW) maxW = w
+        }
+        if (maxW <= 0f) return
+        val needed = maxW.toInt() + (22 * density).toInt() // 列の左右padding 16dp + 枠 + 余裕
+        val cur = binding.memoResultsScroll.layoutParams.width
+        if (needed <= cur) return
+        val parentW = (binding.memoResultsScroll.parent as? android.view.View)?.width ?: 0
+        val maxAllowed = if (parentW > 0) parentW - (200 * density).toInt() else Int.MAX_VALUE
+        val nw = minOf(needed, maxAllowed)
+        if (nw > cur) {
+            binding.memoResultsScroll.layoutParams = binding.memoResultsScroll.layoutParams.apply { width = nw }
+            Prefs.setMemoResW(this, nw / density)
+        }
     }
 }

@@ -30,6 +30,14 @@
         android:visibility="gone" />
 
     <Button
+        android:id="@+id/stopBtn"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:text="停止"
+        android:visibility="gone" />
+
+    <Button
         android:id="@+id/editBtn"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

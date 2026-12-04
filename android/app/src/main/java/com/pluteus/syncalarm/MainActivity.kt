@@ -420,7 +420,7 @@ class MainActivity : AppCompatActivity() {
         val now = TimeSync.now(this)
         // タイマーの残り時間を更新する
         for (t in timers) {
-            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) hmsText(t.durationMs) else Lang.s(this, "残") + " " + hmsText(t.endsAtMs - now)
+            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) hmsText(t.durationMs) else hmsText(t.endsAtMs - now)
         }
         binding.clockText.text = SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(now))
         binding.dateText.text = SimpleDateFormat("M月d日（E）", Locale.JAPAN).format(Date(now))
@@ -534,10 +534,11 @@ class MainActivity : AppCompatActivity() {
         for (t in timers) {
             val row = ItemTimerBinding.inflate(LayoutInflater.from(this), container, false)
             val standby = t.endsAtMs <= 0 // endsAtMs=0 は「開始待ち」（開始ボタンでスタート）
-            // 行の表記は時:分:秒：開始待ちは設定時間、実行中は「残 H:MM:SS」
-            row.remainText.text = if (standby) hmsText(t.durationMs) else Lang.s(this, "残") + " " + hmsText(t.endsAtMs - TimeSync.now(this))
+            // 行の表記は時:分:秒：開始待ちは「H:MM:SS 開始 編集 削除」、実行中は「H:MM:SS 停止 編集 削除」
+            row.remainText.text = if (standby) hmsText(t.durationMs) else hmsText(t.endsAtMs - TimeSync.now(this))
             timerRemainViews[t.id] = row.remainText
             row.startBtn.text = Lang.s(this, "開始")
+            row.stopBtn.text = Lang.s(this, "停止")
             row.editBtn.text = Lang.s(this, "編集")
             row.deleteBtn.text = Lang.s(this, "削除")
             if (standby) {
@@ -550,6 +551,12 @@ class MainActivity : AppCompatActivity() {
                             "startedBy" to Prefs.deviceName(this)
                         )
                     )
+                }
+            } else {
+                row.stopBtn.visibility = View.VISIBLE
+                row.stopBtn.setOnClickListener {
+                    val uid = Repo.uid() ?: return@setOnClickListener
+                    Repo.timersCol(uid)?.document(t.id)?.update(mapOf("endsAtMs" to 0L))
                 }
             }
             row.editBtn.setOnClickListener { showTimerDialog(t) }

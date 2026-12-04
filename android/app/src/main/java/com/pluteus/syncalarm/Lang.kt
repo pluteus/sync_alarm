@@ -32,6 +32,8 @@ object Lang {
         "確実に鳴らすための許可" to "Reliable ringing",
         "接続中の端末" to "Connected devices",
         "表示言語設定" to "Language",
+        "停止" to "Stop",
+        "行を削除" to "Delete line",
         "テーマ" to "Theme",
         "ダーク" to "Dark",
         "ライト" to "Light",

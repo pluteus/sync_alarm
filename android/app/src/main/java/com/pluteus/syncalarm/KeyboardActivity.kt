@@ -53,6 +53,24 @@ class KeyboardActivity : AppCompatActivity() {
         setContentView(binding.root)
         MemoStore.start(this)
         binding.kbdCloseBtn.setOnClickListener { finish() }
+        binding.kbdDelLineBtn.setOnClickListener { deleteCurrentLine() }
+        // OS入力欄の行頭でのDELは、前の行との間の改行を消して行をつなげる（効かないIMEでは「行を削除」ボタンを使う）
+        binding.kbdOsInput.setOnKeyListener { _, keyCode, e ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_DEL && e.action == android.view.KeyEvent.ACTION_DOWN &&
+                binding.kbdOsInput.selectionStart == 0 && binding.kbdOsInput.selectionEnd == 0
+            ) {
+                val r = lineRange()
+                if (r.first > 0) {
+                    MemoStore.setLocal(this, MemoStore.text.removeRange(r.first - 1, r.first), r.first - 1)
+                    syncOsInput()
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }
         binding.tabOs.setOnClickListener { setMode("os") }
         binding.tabBoard.setOnClickListener { setMode("board") }
 
@@ -119,6 +137,18 @@ class KeyboardActivity : AppCompatActivity() {
         blinkHandler.removeCallbacks(blinkRunnable)
         MemoStore.onRemoteUpdate = null
         MemoStore.flushNow(this)
+    }
+
+    /** 現在の行をまるごと削除する（どちらの入力モードでも使えるボタン）。 */
+    private fun deleteCurrentLine() {
+        val t = MemoStore.text
+        val r = lineRange()
+        when {
+            r.second < t.length -> MemoStore.setLocal(this, t.substring(0, r.first) + t.substring(r.second + 1), r.first)
+            r.first > 0 -> MemoStore.setLocal(this, t.substring(0, r.first - 1), r.first - 1)
+            else -> MemoStore.setLocal(this, "", 0)
+        }
+        if (mode == "os") syncOsInput() else renderLine()
     }
 
     private fun lineRange(): Pair<Int, Int> {
