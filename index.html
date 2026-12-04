@@ -102,7 +102,13 @@
   .ovl-head .ttl{font-weight:700;font-size:16px}
   .ovl-head .sub{flex:1}
   .ovl-close{flex:none;width:46px;height:46px;padding:0;border-radius:50%;font-size:19px}
-  #memoText{flex:1;margin:0 12px calc(12px + env(safe-area-inset-bottom));background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:18px;line-height:1.7;resize:none;font-family:inherit}
+  #memoBody{flex:1;display:flex;min-height:0;margin:0 12px calc(12px + env(safe-area-inset-bottom));gap:8px}
+  #memoText{flex:1;min-width:0;margin:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:18px;line-height:1.7;resize:none;font-family:inherit;white-space:pre;overflow:auto}
+  #memoGutter{width:32px;flex:none;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 7px 14px 0;text-align:right;color:var(--muted);font-family:inherit}
+  #memoResults{width:118px;flex:none;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 10px 14px 6px;text-align:right;font-family:inherit}
+  .memo-num-cell{color:var(--accent);white-space:nowrap;overflow:hidden}
+  .memo-err-cell{color:var(--danger);white-space:nowrap}
+  .memo-lnum{white-space:nowrap}
   #kbdLine{margin:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:20px;white-space:pre;overflow:hidden;min-height:30px;line-height:1.4}
   #kbdOsInput{margin:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:20px;color:var(--text);min-height:30px;font-family:inherit}
   #kbdTabs{display:flex;gap:6px;padding:10px 12px 0}
@@ -441,9 +447,14 @@
   <div class="ovl-head">
     <div class="ttl">📝 共有メモ</div>
     <div class="sub" id="memoSyncState"></div>
+    <div class="sub" id="memoSum" style="color:var(--accent)"></div>
     <button class="ovl-close" id="memoCloseBtn" aria-label="メモを閉じる">✕</button>
   </div>
-  <textarea id="memoText" inputmode="none" placeholder="全端末で共有されるメモです。指でスクロール、ピンチで文字の大きさを変えられます。入力は ⌨️ キーボード画面からもできます。"></textarea>
+  <div id="memoBody">
+    <div id="memoGutter"></div>
+    <textarea id="memoText" inputmode="none" placeholder="全端末で共有されるメモです。数式を書くと右に計算結果が出ます（$1 で1行目を参照、sum($1,$3) で合計）。入力は ⌨️ キーボード画面や他の端末から。"></textarea>
+    <div id="memoResults"></div>
+  </div>
 </div>
 
 <!-- 全画面キーボードオーバーレイ：開閉は端末ごと -->
@@ -1084,6 +1095,155 @@ function memoRenderViews(){
     // OS入力欄にフォーカスがあっても、この端末で操作していない間はリモートのキャレット・行を反映する
     if(kbdMode === "os" && (document.activeElement !== $("kbdOsInput") || Date.now() - memoLastLocalCaretAt > 1000)) syncOsInput(false);
   }
+  memoRenderCalc();
+}
+/* ---------- 数式計算（数式メモ帳と同じルール） ----------
+   数式らしい行だけを計算し、結果を右列に出す。# 以降はコメント、日本語を含む行は計算しない。
+   $n で n 行目の結果を参照、sum($a,$b) / avg($a,$b) で範囲合計・平均、% は百分率、^ は累乗、
+   sqrt/abs/min/max/floor/ceil/round/pi が使える。 */
+function memoIsCommentLike(raw){
+  if(/[^\x00-\x7F]/.test(raw)) return true;
+  return !/[\d+\-*/^%()=]/.test(raw)
+    && !/\b(sum|avg|sqrt|abs|round|min|max|floor|ceil|pi)\b/i.test(raw)
+    && !/\bS\d+\b/i.test(raw) && !/\$\d+/.test(raw);
+}
+function memoEvalExpr(src){
+  let pos = 0; const s = src;
+  const peek = ()=> pos < s.length ? s[pos] : "";
+  const skipWs = ()=>{ while(pos < s.length && /\s/.test(s[pos])) pos++; };
+  function parseAdd(){
+    let v = parseMul();
+    for(;;){ skipWs(); const c = peek();
+      if(c === "+"){ pos++; v += parseMul(); }
+      else if(c === "-"){ pos++; v -= parseMul(); }
+      else return v; }
+  }
+  function parseMul(){
+    let v = parsePow();
+    for(;;){ skipWs(); const c = peek();
+      if(c === "*"){ pos++; v *= parsePow(); }
+      else if(c === "/"){ pos++; v /= parsePow(); }
+      else return v; }
+  }
+  function parsePow(){
+    const base = parseUnary();
+    skipWs();
+    if(peek() === "^"){ pos++; return Math.pow(base, parsePow()); }
+    return base;
+  }
+  function parseUnary(){
+    skipWs(); const c = peek();
+    if(c === "-"){ pos++; return -parseUnary(); }
+    if(c === "+"){ pos++; return parseUnary(); }
+    return parsePostfix();
+  }
+  function parsePostfix(){
+    let v = parsePrimary();
+    for(;;){ skipWs(); if(peek() === "%"){ pos++; v /= 100; } else return v; }
+  }
+  function parsePrimary(){
+    skipWs(); const c = peek();
+    if(c === "("){ pos++; const v = parseAdd(); skipWs(); if(peek() !== ")") throw new Error("paren"); pos++; return v; }
+    if(/[0-9.]/.test(c)){
+      const m = /^[0-9]*\.?[0-9]+([eE][+-]?[0-9]+)?/.exec(s.slice(pos));
+      if(!m) throw new Error("num");
+      pos += m[0].length;
+      return parseFloat(m[0]);
+    }
+    if(/[A-Za-z]/.test(c)){
+      const m = /^[A-Za-z]+/.exec(s.slice(pos)); const name = m[0].toLowerCase(); pos += m[0].length;
+      if(name === "pi") return Math.PI;
+      if(name === "nan") return NaN;
+      if(["sqrt","abs","floor","ceil","round","min","max"].includes(name)){
+        skipWs(); if(peek() !== "(") throw new Error("fn");
+        pos++;
+        const args = [];
+        skipWs();
+        if(peek() !== ")"){ for(;;){ args.push(parseAdd()); skipWs(); if(peek() === ","){ pos++; continue; } break; } }
+        skipWs(); if(peek() !== ")") throw new Error("fn)"); pos++;
+        switch(name){
+          case "sqrt": return Math.sqrt(args[0]);
+          case "abs": return Math.abs(args[0]);
+          case "floor": return Math.floor(args[0]);
+          case "ceil": return Math.ceil(args[0]);
+          case "round": return args.length > 1 ? Math.round(args[0] * Math.pow(10, args[1])) / Math.pow(10, args[1]) : Math.round(args[0]);
+          case "min": return Math.min(...args);
+          case "max": return Math.max(...args);
+        }
+      }
+      throw new Error("ident");
+    }
+    throw new Error("char");
+  }
+  const v = parseAdd();
+  skipWs();
+  if(pos < s.length) throw new Error("trail");
+  return v;
+}
+function memoEvaluate(lines){
+  const res = [];
+  for(let i = 0; i < lines.length; i++){
+    const line = lines[i];
+    const hashIdx = line.indexOf("#");
+    const raw = (hashIdx === -1 ? line : line.slice(0, hashIdx)).trim();
+    if(!raw || memoIsCommentLike(raw)){ res.push({ type: "empty" }); continue; }
+    try{
+      let expr = raw;
+      const range = (fn)=> (_, a, b)=>{
+        const lo = Math.min(+a, +b) - 1, hi = Math.max(+a, +b) - 1;
+        let sum = 0, cnt = 0;
+        for(let j = lo; j <= hi; j++) if(res[j] && res[j].type === "number"){ sum += res[j].value; cnt++; }
+        return fn === "sum" ? sum : (cnt ? sum / cnt : "NaN");
+      };
+      expr = expr.replace(/\bsum\(\$(\d+),\$(\d+)\)/gi, range("sum"));
+      expr = expr.replace(/\bsum\(S(\d+),S(\d+)\)/gi, range("sum"));
+      expr = expr.replace(/\bavg\(\$(\d+),\$(\d+)\)/gi, range("avg"));
+      expr = expr.replace(/\bavg\(S(\d+),S(\d+)\)/gi, range("avg"));
+      expr = expr.replace(/\$(\d+)/g, (_, n)=>{ const r = res[+n - 1]; return r && r.type === "number" ? String(r.value) : "NaN"; });
+      expr = expr.replace(/S(\d+)/gi, (_, n)=>{ const r = res[+n - 1]; return r && r.type === "number" ? String(r.value) : "NaN"; });
+      const val = memoEvalExpr(expr);
+      res.push(typeof val === "number" && isFinite(val) ? { type: "number", value: val } : { type: "empty" });
+    }catch(_){ res.push({ type: "error" }); }
+  }
+  return res;
+}
+function memoFmtN(n){
+  if(Math.abs(n) >= 1e9 || (n !== 0 && Math.abs(n) < 0.001)) return n.toExponential(4);
+  const s = parseFloat(n.toPrecision(12)).toString();
+  const parts = s.split(".");
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return parts.join(".");
+}
+/* 行番号と計算結果の列を描く（メモ画面が開いている時だけ） */
+function memoRenderCalc(){
+  if(!$("memoOverlay").classList.contains("show")) return;
+  const ta = $("memoText");
+  const lh = Math.round(memoFontPx * 1.7);
+  ta.style.lineHeight = lh + "px";
+  const lines = memoStr.split("\n");
+  const res = memoEvaluate(lines);
+  const gut = $("memoGutter"), rel = $("memoResults");
+  gut.innerHTML = ""; rel.innerHTML = "";
+  let sum = 0, has = false;
+  lines.forEach((_, i)=>{
+    const ln = document.createElement("div"); ln.className = "memo-lnum";
+    ln.style.height = lh + "px"; ln.style.lineHeight = lh + "px"; ln.style.fontSize = Math.max(10, memoFontPx - 4) + "px";
+    ln.textContent = i + 1;
+    gut.appendChild(ln);
+    const cell = document.createElement("div");
+    cell.style.height = lh + "px"; cell.style.lineHeight = lh + "px"; cell.style.fontSize = Math.max(11, memoFontPx - 1) + "px";
+    const r = res[i];
+    if(r.type === "number"){ cell.className = "memo-num-cell"; cell.textContent = memoFmtN(r.value); sum += r.value; has = true; }
+    else if(r.type === "error"){ cell.className = "memo-err-cell"; cell.textContent = "ERR"; }
+    rel.appendChild(cell);
+  });
+  $("memoSum").textContent = has ? ((lang === "en" ? "Total " : "合計 ") + memoFmtN(sum)) : "";
+  memoSyncScroll();
+}
+function memoSyncScroll(){
+  const ta = $("memoText"); if(!ta) return;
+  $("memoGutter").scrollTop = ta.scrollTop;
+  $("memoResults").scrollTop = ta.scrollTop;
 }
 /* メモ画面（キーボードなし・タッチジェスチャー：スクロール＋ピンチで文字サイズ） */
 let memoFontPx = parseInt(localStorage.getItem("syncAlarm.memoFont") || "18", 10) || 18;
@@ -1095,6 +1255,7 @@ function openMemo(){
   if(ta.value !== memoStr) ta.value = memoStr;
   try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
   memoSetSyncState(memoDirty ? "同期待ち…" : "同期済み");
+  memoRenderCalc();
 }
 function closeMemo(){
   $("memoOverlay").classList.remove("show");
@@ -1105,6 +1266,7 @@ $("memoCloseBtn").addEventListener("click", closeMemo);
 $("memoText").addEventListener("input", (e)=>{
   memoSetLocal(e.target.value, e.target.selectionStart || 0);
 });
+$("memoText").addEventListener("scroll", memoSyncScroll);
 ["click", "keyup", "touchend"].forEach((ev)=>{
   $("memoText").addEventListener(ev, ()=>{ memoSetCaret($("memoText").selectionStart || 0); });
 });
@@ -1123,6 +1285,7 @@ $("memoText").addEventListener("input", (e)=>{
         memoFontPx = Math.max(12, Math.min(44, memoFontPx + (d > pinchDist ? 2 : -2)));
         ta.style.fontSize = memoFontPx + "px";
         try{ localStorage.setItem("syncAlarm.memoFont", String(memoFontPx)); }catch(_){}
+        memoRenderCalc();
         pinchDist = d;
       }
       e.preventDefault();
