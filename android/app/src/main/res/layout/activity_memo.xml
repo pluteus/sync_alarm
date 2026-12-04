@@ -29,6 +29,14 @@
             android:textColor="@color/muted"
             android:textSize="12sp" />
 
+        <TextView
+            android:id="@+id/memoSum"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:textColor="@color/accent"
+            android:textSize="13sp" />
+
         <Button
             android:id="@+id/memoCloseBtn"
             android:layout_width="46dp"
@@ -38,18 +46,63 @@
             android:textSize="17sp" />
     </LinearLayout>
 
-    <EditText
-        android:id="@+id/memoEdit"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="10dp"
         android:layout_weight="1"
-        android:background="@drawable/card_bg"
-        android:gravity="top|start"
-        android:hint="全端末で共有されるメモです。指でスクロール、ピンチで文字の大きさを変えられます。入力は ⌨️ キーボード画面からもできます。"
-        android:inputType="textMultiLine"
-        android:padding="14dp"
-        android:textColor="@color/text"
-        android:textColorHint="@color/muted"
-        android:textSize="18sp" />
+        android:orientation="horizontal">
+
+        <ScrollView
+            android:id="@+id/memoGutterScroll"
+            android:layout_width="38dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/card_bg"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/memoGutterCol"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="14dp"
+                android:paddingEnd="7dp"
+                android:paddingBottom="14dp" />
+        </ScrollView>
+
+        <EditText
+            android:id="@+id/memoEdit"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/card_bg"
+            android:gravity="top|start"
+            android:hint="全端末で共有されるメモです。数式を書くと右に計算結果が出ます（$1 で1行目を参照、sum($1,$3) で合計）。入力は ⌨️ キーボード画面や他の端末から。"
+            android:inputType="textMultiLine"
+            android:padding="14dp"
+            android:scrollHorizontally="true"
+            android:textColor="@color/text"
+            android:textColorHint="@color/muted"
+            android:textSize="18sp" />
+
+        <ScrollView
+            android:id="@+id/memoResultsScroll"
+            android:layout_width="122dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/card_bg"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/memoResultsCol"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="14dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="14dp"
+                android:paddingStart="6dp" />
+        </ScrollView>
+    </LinearLayout>
 </LinearLayout>

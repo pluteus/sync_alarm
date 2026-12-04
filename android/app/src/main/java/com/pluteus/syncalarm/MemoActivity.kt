@@ -4,9 +4,12 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.pluteus.syncalarm.databinding.ActivityMemoBinding
 
 /**
@@ -27,7 +30,16 @@ class MemoActivity : AppCompatActivity() {
 
         val edit = binding.memoEdit
         edit.showSoftInputOnFocus = false // OSキーボードを出さない（入力はキーボード画面から）
+        edit.setHorizontallyScrolling(true) // 折り返さず横スクロール（結果列と行をそろえるため）
+        edit.setLineSpacing(0f, 1.7f)
         edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, MemoStore.fontSp)
+        // 行番号・結果列は本文のスクロールに追随させる（列側のタッチスクロールは無効）
+        binding.memoGutterScroll.setOnTouchListener { _, _ -> true }
+        binding.memoResultsScroll.setOnTouchListener { _, _ -> true }
+        edit.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            binding.memoGutterScroll.scrollTo(0, scrollY)
+            binding.memoResultsScroll.scrollTo(0, scrollY)
+        }
         refreshFromStore()
 
         edit.addTextChangedListener(object : TextWatcher {
@@ -50,6 +62,7 @@ class MemoActivity : AppCompatActivity() {
                     MemoStore.fontSp = nf
                     edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, nf)
                     MemoStore.saveFont(this@MemoActivity)
+                    edit.post { rebuildResults() }
                 }
                 return true
             }
@@ -90,5 +103,56 @@ class MemoActivity : AppCompatActivity() {
         if (edit.selectionStart != pos) {
             try { edit.setSelection(pos) } catch (e: Exception) { /* 範囲外は無視 */ }
         }
+        edit.post { rebuildResults() }
+    }
+
+    /** 行番号列と計算結果列を作り直す（数式メモ帳と同じ計算ルール）。 */
+    private fun rebuildResults() {
+        val edit = binding.memoEdit
+        val lh = edit.lineHeight
+        if (lh <= 0) return
+        val lines = MemoStore.text.split("\n")
+        val res = MemoCalc.evaluate(lines)
+        val gutter = binding.memoGutterCol
+        val results = binding.memoResultsCol
+        gutter.removeAllViews()
+        results.removeAllViews()
+        var sum = 0.0
+        var has = false
+        for (i in lines.indices) {
+            val ln = TextView(this).apply {
+                text = (i + 1).toString()
+                height = lh
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setTextColor(ContextCompat.getColor(this@MemoActivity, R.color.muted))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, (MemoStore.fontSp - 4f).coerceAtLeast(10f))
+                includeFontPadding = false
+            }
+            gutter.addView(ln)
+            val cell = TextView(this).apply {
+                height = lh
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, (MemoStore.fontSp - 1f).coerceAtLeast(11f))
+                includeFontPadding = false
+                maxLines = 1
+                when (val r = res[i]) {
+                    is MemoCalc.R.Num -> {
+                        text = MemoCalc.fmtN(r.v)
+                        setTextColor(ContextCompat.getColor(this@MemoActivity, R.color.accent))
+                        sum += r.v
+                        has = true
+                    }
+                    is MemoCalc.R.Err -> {
+                        text = "ERR"
+                        setTextColor(ContextCompat.getColor(this@MemoActivity, R.color.danger))
+                    }
+                    else -> text = ""
+                }
+            }
+            results.addView(cell)
+        }
+        binding.memoSum.text = if (has) "合計 " + MemoCalc.fmtN(sum) else ""
+        binding.memoGutterScroll.scrollTo(0, edit.scrollY)
+        binding.memoResultsScroll.scrollTo(0, edit.scrollY)
     }
 }
