@@ -90,7 +90,8 @@ class HoloActivity : AppCompatActivity() {
             binding.posFront to "front",
             binding.posBack to "back",
             binding.posRight to "right",
-            binding.posLeft to "left"
+            binding.posLeft to "left",
+            binding.posTop to "top"
         )
         for ((btn, pos) in posButtons) {
             btn.setOnClickListener {
@@ -124,7 +125,8 @@ class HoloActivity : AppCompatActivity() {
             binding.posFront to "front",
             binding.posBack to "back",
             binding.posRight to "right",
-            binding.posLeft to "left"
+            binding.posLeft to "left",
+            binding.posTop to "top"
         )
         for ((btn, pos) in map) {
             btn.alpha = if (pos == cur) 1.0f else 0.45f

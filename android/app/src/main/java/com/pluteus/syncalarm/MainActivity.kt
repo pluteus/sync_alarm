@@ -419,7 +419,7 @@ class MainActivity : AppCompatActivity() {
         val now = TimeSync.now(this)
         // タイマーの残り時間を更新する
         for (t in timers) {
-            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) t.durationText() else Lang.s(this, "残") + " " + remainHMText(t.endsAtMs - now)
+            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) hmsText(t.durationMs) else Lang.s(this, "残") + " " + hmsText(t.endsAtMs - now)
         }
         binding.clockText.text = SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(now))
         binding.dateText.text = SimpleDateFormat("M月d日（E）", Locale.JAPAN).format(Date(now))
@@ -511,10 +511,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** アラーム追加/編集ダイアログ（PWA版モーダルと同項目：時刻・ラベル・繰り返し）。 */
-    /** タイマー行の簡潔表記：残り時間を分単位（切り上げ）で H:MM にする。 */
-    private fun remainHMText(remainMs: Long): String {
-        val totalMin = maxOf(0L, (remainMs + 59999) / 60000)
-        return "%d:%02d".format(totalMin / 60, totalMin % 60)
+    /** タイマー行の表記：時:分:秒（H:MM:SS）にする。 */
+    private fun hmsText(ms: Long): String {
+        val s = maxOf(0L, (ms + 999) / 1000)
+        return "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
     }
 
     private fun renderTimers() {
@@ -533,8 +533,8 @@ class MainActivity : AppCompatActivity() {
         for (t in timers) {
             val row = ItemTimerBinding.inflate(LayoutInflater.from(this), container, false)
             val standby = t.endsAtMs <= 0 // endsAtMs=0 は「開始待ち」（開始ボタンでスタート）
-            // 行の表記は簡潔に：開始待ちは設定時間、実行中は「残 H:MM」
-            row.remainText.text = if (standby) t.durationText() else Lang.s(this, "残") + " " + remainHMText(t.endsAtMs - TimeSync.now(this))
+            // 行の表記は時:分:秒：開始待ちは設定時間、実行中は「残 H:MM:SS」
+            row.remainText.text = if (standby) hmsText(t.durationMs) else Lang.s(this, "残") + " " + hmsText(t.endsAtMs - TimeSync.now(this))
             timerRemainViews[t.id] = row.remainText
             row.startBtn.text = Lang.s(this, "開始")
             row.editBtn.text = Lang.s(this, "編集")
@@ -782,6 +782,7 @@ class MainActivity : AppCompatActivity() {
         dlg.holoPosBackBtn.text = if (en) "Back" else "背面"
         dlg.holoPosRightBtn.text = if (en) "Right" else "右側"
         dlg.holoPosLeftBtn.text = if (en) "Left" else "左側"
+        dlg.holoPosTopBtn.text = if (en) "Top" else "頭上"
         dlg.holoModelLabel.text = if (en) "🧍 VRM model (synced)" else "🧍 VRMモデル（全端末で同期）"
         dlg.holoModelPickBtn.text = if (en) "Choose from thumbnails" else "サムネイルから選ぶ"
     }
@@ -906,6 +907,7 @@ class MainActivity : AppCompatActivity() {
             dlg.holoPosBackBtn.alpha = if (pos == "back") 1f else 0.55f
             dlg.holoPosRightBtn.alpha = if (pos == "right") 1f else 0.55f
             dlg.holoPosLeftBtn.alpha = if (pos == "left") 1f else 0.55f
+            dlg.holoPosTopBtn.alpha = if (pos == "top") 1f else 0.55f
             dlg.holoModelName.text = when {
                 holoModelCur.isEmpty() -> if (en) "(Not selected: AliciaSolid.vrm)" else "（未選択：AliciaSolid.vrm）"
                 holoModelCur.startsWith("local:") -> "📁 " + holoModelCur.removePrefix("local:")
@@ -936,6 +938,7 @@ class MainActivity : AppCompatActivity() {
         dlg.holoPosBackBtn.setOnClickListener { Prefs.setHoloPosition(this, "back"); refreshHolo() }
         dlg.holoPosRightBtn.setOnClickListener { Prefs.setHoloPosition(this, "right"); refreshHolo() }
         dlg.holoPosLeftBtn.setOnClickListener { Prefs.setHoloPosition(this, "left"); refreshHolo() }
+        dlg.holoPosTopBtn.setOnClickListener { Prefs.setHoloPosition(this, "top"); refreshHolo() }
         dlg.holoModelPickBtn.setOnClickListener {
             showVrmThumbPicker(holoModelCur) { picked ->
                 holoModelCur = picked

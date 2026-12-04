@@ -60,5 +60,14 @@
             android:minWidth="0dp"
             android:text="左"
             android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/posTop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:text="頭上"
+            android:textSize="13sp" />
     </LinearLayout>
 </FrameLayout>

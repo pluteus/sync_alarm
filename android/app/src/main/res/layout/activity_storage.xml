@@ -35,6 +35,24 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/storageReupBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:enabled="false"
+            android:minWidth="0dp"
+            android:text="再アップロード"
+            android:textSize="12.5sp" />
+
+        <Button
+            android:id="@+id/storageDelBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:enabled="false"
+            android:minWidth="0dp"
+            android:text="削除"
+            android:textSize="12.5sp" />
+
+        <Button
             android:id="@+id/storageCloseBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
