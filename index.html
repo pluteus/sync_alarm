@@ -81,6 +81,12 @@
   .storage-sec:first-child{margin-top:0}
   .storage-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
   .storage-row .sname{flex:1;min-width:0;font-size:13.5px;word-break:break-all}
+  .storage-row .sname-wrap{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .storage-row .sname-wrap::-webkit-scrollbar{display:none}
+  .storage-row .sname-wrap .sname{flex:none;white-space:nowrap;word-break:normal}
+  .storage-row .scheck{flex:none;width:20px;height:20px;accent-color:var(--accent)}
+  .ovl-head .headbtns{display:flex;gap:6px;flex:none}
+  .ovl-head .headbtns .iconbtn:disabled{opacity:.4}
   .storage-row .ssize{flex:none;font-size:12px;color:var(--muted)}
   .storage-row .sbadge{flex:none;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:2px 6px}
   #storageStatus{margin:10px 12px calc(12px + env(safe-area-inset-bottom));font-size:12.5px;color:var(--muted);min-height:16px}
@@ -320,6 +326,7 @@
       <label><input type="radio" name="holoPos" value="back"><span>奥（背面）</span></label>
       <label><input type="radio" name="holoPos" value="right"><span>右側（右側面）</span></label>
       <label><input type="radio" name="holoPos" value="left"><span>左側（左側面）</span></label>
+      <label><input type="radio" name="holoPos" value="top"><span>頭上（上から）</span></label>
     </div>
     <label>🧍 VRMモデル（全端末で同期）</label>
     <div id="holoModelGrid" class="thumb-grid"></div>
@@ -328,7 +335,7 @@
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
     <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
-    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。表示中の ✕ で全端末いっせいに終了します。</p>
+    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの丸印）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
 </div>
@@ -411,6 +418,10 @@
     <div>
       <div class="ttl" data-i18n>💾 ストレージ</div>
       <div class="sub">この端末にダウンロード済みのファイル（削除と再アップロード）</div>
+    </div>
+    <div class="headbtns">
+      <button class="iconbtn" id="storageReupBtn" data-i18n disabled>再アップロード</button>
+      <button class="iconbtn" id="storageDelBtn" data-i18n disabled>削除</button>
     </div>
     <button class="ovl-close" id="storageCloseBtn" aria-label="ストレージを閉じる">✕</button>
   </div>
@@ -870,6 +881,15 @@ function fmtBytes(n){
   if(n >= 1024) return (n/1024).toFixed(1) + " KB";
   return n + " B";
 }
+/* ストレージの選択状態（キー = キャッシュ名 + "|" + URL）。ヘッダーのボタンが選択中のファイルに作用する。 */
+let storageSel = new Set();
+let storageItems = new Map(); // キー → {cache, kind, name, url, local}
+function storageSelKey(cache, url){ return cache + "|" + url; }
+function updateStorageHeadBtns(){
+  const sel = [...storageSel].map(k=> storageItems.get(k)).filter(Boolean);
+  $("storageDelBtn").disabled = sel.length === 0;
+  $("storageReupBtn").disabled = !sel.some(it=> it.local && it.kind);
+}
 async function renderStorage(){
   const el = $("storageList");
   el.innerHTML = '<p class="sub">読み込み中…</p>';
@@ -879,6 +899,8 @@ async function renderStorage(){
     { cache: VRMA_CACHE, kind: null, title: "💃 モーション（VRMA）" }
   ];
   el.innerHTML = "";
+  storageItems = new Map();
+  storageSel = new Set();
   let any = false;
   for(const sec of sections){
     let items = [];
@@ -904,41 +926,58 @@ async function renderStorage(){
     }
     any = true;
     for(const it of items){
+      const key = storageSelKey(sec.cache, it.url);
+      storageItems.set(key, { cache: sec.cache, kind: sec.kind, name: it.name, url: it.url, local: it.local });
       const row = document.createElement("div"); row.className = "storage-row";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "scheck";
+      cb.addEventListener("change", ()=>{ if(cb.checked) storageSel.add(key); else storageSel.delete(key); updateStorageHeadBtns(); });
+      // ファイル名は横幅いっぱい、はみ出た部分は左右スワイプで確認できる
+      const wrap = document.createElement("div"); wrap.className = "sname-wrap";
       const nm = document.createElement("span"); nm.className = "sname"; nm.textContent = it.name;
+      wrap.append(nm);
       const sz = document.createElement("span"); sz.className = "ssize"; sz.textContent = fmtBytes(it.size);
-      row.append(nm, sz);
+      row.append(cb, wrap, sz);
       if(it.local){
         const bd = document.createElement("span"); bd.className = "sbadge"; bd.textContent = tx("端末内");
         row.append(bd);
       }
-      if(sec.kind && it.local){
-        const up = document.createElement("button"); up.className = "iconbtn"; up.textContent = tx("再アップロード");
-        up.addEventListener("click", async ()=>{
-          $("storageStatus").textContent = "「" + it.name + "」をアップロード中…";
-          const ok = await cloudUploadFile(sec.kind, it.name);
-          $("storageStatus").textContent = ok ? "「" + it.name + "」をアップロードしました" : "「" + it.name + "」のアップロードに失敗しました";
-        });
-        row.append(up);
-      }
-      const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = tx("削除");
-      del.addEventListener("click", async ()=>{
-        if(!confirm(lang === "en" ? "Delete \"" + it.name + "\" from this device?" : "「" + it.name + "」をこの端末から削除しますか？")) return;
-        try{
-          const c = await caches.open(sec.cache);
-          await c.delete(it.url);
-          if(it.local && sec.kind) p2pRegRemove(sec.kind, it.name);
-          ulog("読込", "「" + it.name + "」をストレージから削除しました");
-          if(sec.kind === "bgm") loadBgmList();
-        }catch(_){}
-        renderStorage();
-      });
-      row.append(del);
       el.appendChild(row);
     }
   }
   if(!any) $("storageStatus").textContent = "";
+  updateStorageHeadBtns();
 }
+$("storageReupBtn").addEventListener("click", async ()=>{
+  const sel = [...storageSel].map(k=> storageItems.get(k)).filter(it=> it && it.local && it.kind);
+  if(!sel.length){
+    $("storageStatus").textContent = tx("再アップロードできるファイル（端末内の曲・モデル）が選択されていません。");
+    return;
+  }
+  for(const it of sel){
+    $("storageStatus").textContent = "「" + it.name + "」をアップロード中…";
+    const ok = await cloudUploadFile(it.kind, it.name);
+    if(!ok){ $("storageStatus").textContent = "「" + it.name + "」のアップロードに失敗しました"; return; }
+  }
+  $("storageStatus").textContent = sel.length === 1 ? "「" + sel[0].name + "」をアップロードしました" : sel.length + (lang === "en" ? " files uploaded." : "件アップロードしました。");
+});
+$("storageDelBtn").addEventListener("click", async ()=>{
+  const sel = [...storageSel].map(k=> storageItems.get(k)).filter(Boolean);
+  if(!sel.length) return;
+  if(!confirm(lang === "en" ? "Delete the selected " + sel.length + " file(s) from this device?" : "選択した" + sel.length + "件をこの端末から削除しますか？")) return;
+  let bgmDeleted = false;
+  for(const it of sel){
+    try{
+      const c = await caches.open(it.cache);
+      await c.delete(it.url);
+      if(it.local && it.kind) p2pRegRemove(it.kind, it.name);
+      ulog("読込", "「" + it.name + "」をストレージから削除しました");
+      if(it.kind === "bgm") bgmDeleted = true;
+    }catch(_){}
+  }
+  if(bgmDeleted) loadBgmList();
+  $("storageStatus").textContent = sel.length + (lang === "en" ? " file(s) deleted." : "件削除しました。");
+  renderStorage();
+});
 $("storageBtn").addEventListener("click", ()=>{ $("storageOverlay").classList.add("show"); $("storageStatus").textContent = ""; renderStorage(); });
 $("storageCloseBtn").addEventListener("click", ()=> $("storageOverlay").classList.remove("show"));
 $("logBtn").addEventListener("click", ()=>{ $("logOverlay").classList.add("show"); renderLog(); });
@@ -1599,7 +1638,7 @@ function schedulerTick(){
     if(!t.endsAtMs) continue;
     const remain = t.endsAtMs - now;
     const el = document.getElementById("timerRemain-" + t.id);
-    if(el) el.textContent = tx("残") + " " + fmtRemainHM(remain);
+    if(el) el.textContent = tx("残") + " " + fmtHMS(remain);
     if(remain <= 0){
       const key = "timer:" + t.id + "@" + t.endsAtMs;
       if(!firedKeys()[key]){
@@ -1858,10 +1897,10 @@ function fmtRemain(ms){
   const h = Math.floor(s/3600), m = Math.floor(s%3600/60), ss = s%60;
   return h > 0 ? h + ":" + pad(m) + ":" + pad(ss) : m + ":" + pad(ss);
 }
-/* タイマー行の簡潔表記：残り時間を分単位（切り上げ）で H:MM にする */
-function fmtRemainHM(ms){
-  const totalMin = Math.max(0, Math.ceil(ms/60000));
-  return Math.floor(totalMin/60) + ":" + pad(totalMin%60);
+/* タイマー行の表記：時:分:秒（H:MM:SS）にする */
+function fmtHMS(ms){
+  const s = Math.max(0, Math.ceil(ms/1000));
+  return Math.floor(s/3600) + ":" + pad(Math.floor(s%3600/60)) + ":" + pad(s%60);
 }
 function durationText(durationMs){
   const total = Number(durationMs) || 0;
@@ -1879,8 +1918,8 @@ function renderTimers(){
     const tm = document.createElement("div"); tm.className = "time"; tm.id = "timerRemain-" + t.id;
     tm.style.fontSize = "24px";
     const standby = !t.endsAtMs; // endsAtMs=0 は「開始待ち」（保存しても始まらず、開始ボタンで始まる）
-    // 行の表記は簡潔に：開始待ちは設定時間、実行中は「残 H:MM」
-    tm.textContent = standby ? durationText(t.durationMs) : (tx("残") + " " + fmtRemainHM(t.endsAtMs - now));
+    // 行の表記は時:分:秒：開始待ちは設定時間、実行中は「残 H:MM:SS」
+    tm.textContent = standby ? fmtHMS(t.durationMs) : (tx("残") + " " + fmtHMS(t.endsAtMs - now));
     const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = tx("編集");
     edit.addEventListener("click", ()=> openTimerModal(t));
     const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = tx("削除");
@@ -2251,11 +2290,23 @@ async function ensureHoloEngine(){
   const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 4, 3); scene.add(key);
   const fill = new THREE.DirectionalLight(0xaac4ff, 1.0); fill.position.set(-3, 2, -3); scene.add(fill);
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+  // 頭上表示用：四方向カメラの位置マーカー（キャラとの位置関係の確認用。頭上表示のときだけ見える）
+  const camMarkers = (()=>{
+    const group = new THREE.Group(); group.visible = false;
+    const mk = (color)=>{ const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), new THREE.MeshBasicMaterial({ color })); group.add(m); return m; };
+    const front = mk(0x4da3ff), back = mk(0xff5d7a), right = mk(0xffc44d), left = mk(0x52e0a4);
+    const pts = [];
+    for(let i = 0; i < 64; i++){ const a = i / 64 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))); }
+    const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x5a6a8a }));
+    ring.position.y = 0.02; group.add(ring);
+    scene.add(group);
+    return { group, front, back, right, left, ring };
+  })();
   const vrmLoader = new GLTFLoader();
   vrmLoader.register((parser)=> new vrmM.VRMLoaderPlugin(parser));
   const vrmaLoader = new GLTFLoader();
   vrmaLoader.register((parser)=> new animM.VRMAnimationLoaderPlugin(parser));
-  H = { THREE, renderer, scene, camera, vrmLoader, vrmaLoader, vrmM, animM,
+  H = { THREE, renderer, scene, camera, vrmLoader, vrmaLoader, vrmM, animM, camMarkers,
         vrm:null, mixer:null, action:null, modelName:"", motionName:"", height:1.6,
         clock:new THREE.Clock(false), raf:0 };
   holoAttachGestures(renderer.domElement);
@@ -2276,10 +2327,35 @@ function holoApplyCamera(){
   dist = Math.max(dist, (h.height * 0.45) / Math.tan(hfov / 2));
   dist /= viewZoom;
   h.visH = 2 * dist * Math.tan(vfov / 2); // 現在の見える範囲の高さ（上下スワイプの換算用）
-  const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
-  const d = dirs[holoPosition] || dirs.front;
-  h.camera.position.set(d[0]*dist + viewOffX, anchorY, d[2]*dist + viewOffZ);
-  h.camera.lookAt(viewOffX, anchorY, viewOffZ);
+  // 四方向カメラのマーカー（頭上表示のときだけ。マーカーはカメラ移動量ぶんキャラからずれて表示される）
+  if(h.camMarkers){
+    const g = h.camMarkers.group;
+    g.visible = holoPosition === "top";
+    if(g.visible){
+      const r = h.height * 0.95, sc = Math.max(0.7, h.height / 1.6);
+      g.position.set(viewOffX, 0, viewOffZ);
+      h.camMarkers.front.position.set(0, 0.03, r);
+      h.camMarkers.back.position.set(0, 0.03, -r);
+      h.camMarkers.right.position.set(r, 0.03, 0);
+      h.camMarkers.left.position.set(-r, 0.03, 0);
+      for(const m of [h.camMarkers.front, h.camMarkers.back, h.camMarkers.right, h.camMarkers.left]) m.scale.setScalar(sc);
+      h.camMarkers.ring.scale.set(r, 1, r);
+    }
+  }
+  if(holoPosition === "top"){
+    // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。キャラ全体と四方向カメラの位置関係を見る表示
+    const distT = Math.max((h.height * 1.15) / Math.tan(vfov / 2), (h.height * 0.62) / Math.tan(hfov / 2)) / viewZoom;
+    h.visH = 2 * distT * Math.tan(vfov / 2);
+    h.camera.up.set(0, 0, -1);
+    h.camera.position.set(viewOffX, distT, viewOffZ + distT * 0.001);
+    h.camera.lookAt(viewOffX, 0, viewOffZ);
+  } else {
+    h.camera.up.set(0, 1, 0);
+    const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
+    const d = dirs[holoPosition] || dirs.front;
+    h.camera.position.set(d[0]*dist + viewOffX, anchorY, d[2]*dist + viewOffZ);
+    h.camera.lookAt(viewOffX, anchorY, viewOffZ);
+  }
   h.camera.updateProjectionMatrix();
 }
 function holoApplyTransform(){
@@ -2582,6 +2658,16 @@ function holoAttachGestures(el){
     if(pointers.size === 1){
       // ドラッグし始めたら、保留中のタップ（次モーション）は取り消す
       if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
+      if(holoPosition === "top" && H && H.height > 0){
+        // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
+        const pxH = el.clientHeight || window.innerHeight;
+        const scale = (H.visH || H.height * 2) / pxH;
+        const lim = H.height * 3;
+        viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
+        viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * scale));
+        viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+        return;
+      }
       viewRotY += (e.clientX - prev.x) * 0.012;
       // 上下スワイプ：カメラ視点を体の上下へ移動（足が中心なら下→上、頭が中心なら上→下）
       if(H && H.height > 0){
@@ -2601,8 +2687,8 @@ function holoAttachGestures(el){
           // ピンチが主：ズーム
           viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
           viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
-        } else if(holoPosition === "front" && H && H.height > 0){
-          // 正面端末の2本指スワイプ：4つのカメラを頭上から見た平面上で一斉に移動する
+        } else if((holoPosition === "front" || holoPosition === "top") && H && H.height > 0){
+          // 正面・頭上端末の2本指スワイプ：4つのカメラを頭上から見た平面上で一斉に移動する
           const pxH = el.clientHeight || window.innerHeight;
           const scale = (H.visH || H.height * 2) / pxH;
           const lim = H.height * 3;
