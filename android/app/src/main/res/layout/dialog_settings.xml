@@ -290,11 +290,32 @@
                     android:text="English" />
 
                 <TextView
+                    android:id="@+id/themeLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="テーマ"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/themeDarkBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="ダーク" />
+
+                <Button
+                    android:id="@+id/themeLightBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="ライト" />
+
+                <TextView
                     android:id="@+id/langNote"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="この端末の表示言語を切り替えます（端末ごとに設定されます）。"
+                    android:text="この端末の表示言語とテーマを切り替えます（端末ごとに設定されます）。"
                     android:textColor="@color/muted"
                     android:textSize="12sp" />
             </LinearLayout>

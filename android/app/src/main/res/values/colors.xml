@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- ライトテーマ（デフォルト側）。ダークテーマは values-night/colors.xml。
+     テーマ切替は AppCompatDelegate のナイトモードで行う（SyncAlarmApp / 設定→UI設定）。 -->
 <resources>
-    <color name="bg">#0B1020</color>
-    <color name="panel">#151B31</color>
-    <color name="panel2">#1C2440</color>
-    <color name="line">#2A3357</color>
-    <color name="text">#EEF1FF</color>
-    <color name="muted">#9AA5C9</color>
+    <color name="bg">#F2F4FA</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="panel2">#E8ECF6</color>
+    <color name="line">#D3DAEA</color>
+    <color name="text">#1B2340</color>
+    <color name="muted">#5D6B94</color>
     <color name="accent">#FFB020</color>
     <color name="accent2">#FF7847</color>
     <color name="ok">#39D98A</color>

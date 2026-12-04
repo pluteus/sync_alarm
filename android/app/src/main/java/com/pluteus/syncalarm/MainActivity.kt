@@ -20,6 +20,7 @@ import android.view.View
 import android.graphics.BitmapFactory
 import android.view.Gravity
 import android.widget.CheckBox
+import androidx.appcompat.app.AppCompatDelegate
 import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.ImageView
@@ -762,7 +763,10 @@ class MainActivity : AppCompatActivity() {
         dlg.tabStdBtn.text = Lang.s(this, "標準")
         dlg.tabPermBtn.text = if (Prefs.lang(this) == "en") "Permissions" else "許可"
         dlg.tabDevBtn.text = if (Prefs.lang(this) == "en") "Devices" else "端末"
-        dlg.tabLangBtn.text = if (Prefs.lang(this) == "en") "Language" else "言語"
+        dlg.tabLangBtn.text = if (Prefs.lang(this) == "en") "UI" else "UI設定"
+        dlg.themeLabel.text = Lang.s(this, "テーマ")
+        dlg.themeDarkBtn.text = Lang.s(this, "ダーク")
+        dlg.themeLightBtn.text = Lang.s(this, "ライト")
         dlg.accountHead.text = Lang.s(this, "アカウント・Firebase")
         dlg.logoutBtn.text = Lang.s(this, "ログアウト")
         dlg.devNameLabel.text = Lang.s(this, "この端末の名前")
@@ -878,8 +882,8 @@ class MainActivity : AppCompatActivity() {
             dlg.langJaBtn.alpha = if (en) 0.55f else 1f
             dlg.langEnBtn.alpha = if (en) 1f else 0.55f
             dlg.langNote.text = if (en)
-                "Switch the display language of this device (set per device)."
-            else "この端末の表示言語を切り替えます（端末ごとに設定されます）。"
+                "Switch the display language and theme of this device (set per device)."
+            else "この端末の表示言語とテーマを切り替えます（端末ごとに設定されます）。"
         }
         refreshLangBtns()
         dlg.langJaBtn.setOnClickListener {
@@ -893,6 +897,21 @@ class MainActivity : AppCompatActivity() {
             refreshLangBtns()
             applyDialogLang(dlg)
             applyLanguage()
+        }
+        // UIテーマ（この端末のみ）。切り替えると画面が作り直される。文言は applyDialogLang 側で設定する
+        fun refreshThemeBtns() {
+            val light = Prefs.uiTheme(this) == "light"
+            dlg.themeDarkBtn.alpha = if (light) 0.55f else 1f
+            dlg.themeLightBtn.alpha = if (light) 1f else 0.55f
+        }
+        refreshThemeBtns()
+        dlg.themeDarkBtn.setOnClickListener {
+            Prefs.setUiTheme(this, "dark")
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+        }
+        dlg.themeLightBtn.setOnClickListener {
+            Prefs.setUiTheme(this, "light")
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
         }
         applyDialogLang(dlg)
         // ホログラム設定（モデル・頭足配置は全端末で同期、配置位置はこの端末のみ）

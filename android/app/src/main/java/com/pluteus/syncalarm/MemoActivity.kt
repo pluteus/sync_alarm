@@ -34,8 +34,62 @@ class MemoActivity : AppCompatActivity() {
         edit.setLineSpacing(0f, 1.7f)
         edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, MemoStore.fontSp)
         // 行番号・結果列は本文のスクロールに追随させる（列側のタッチスクロールは無効）
-        binding.memoGutterScroll.setOnTouchListener { _, _ -> true }
         binding.memoResultsScroll.setOnTouchListener { _, _ -> true }
+        // 行番号：タップで $n、スワイプで SUM($開始,$終了) を現在のカーソル位置に挿入する
+        var gTracking = false
+        var gStart = 0
+        var gCur = 0
+        fun gutterLine(e: MotionEvent): Int {
+            val lh = binding.memoEdit.lineHeight
+            if (lh <= 0) return 1
+            val max = MemoStore.text.split("\n").size
+            val line = ((e.y + binding.memoGutterScroll.scrollY - binding.memoGutterCol.paddingTop) / lh).toInt() + 1
+            return line.coerceIn(1, max)
+        }
+        fun highlightGutter() {
+            val lo = minOf(gStart, gCur)
+            val hi = maxOf(gStart, gCur)
+            for (i in 0 until binding.memoGutterCol.childCount) {
+                val tv = binding.memoGutterCol.getChildAt(i) as? TextView ?: continue
+                val on = gTracking && i + 1 in lo..hi
+                tv.setBackgroundColor(
+                    ContextCompat.getColor(this, if (on) R.color.panel2 else android.R.color.transparent)
+                )
+                tv.setTextColor(ContextCompat.getColor(this, if (on) R.color.accent else R.color.muted))
+            }
+        }
+        binding.memoGutterScroll.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gTracking = true
+                    gStart = gutterLine(e)
+                    gCur = gStart
+                    highlightGutter()
+                }
+                MotionEvent.ACTION_MOVE -> if (gTracking) {
+                    val ln = gutterLine(e)
+                    if (ln != gCur) {
+                        gCur = ln
+                        highlightGutter()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (gTracking) {
+                    gTracking = false
+                    if (e.actionMasked == MotionEvent.ACTION_UP) {
+                        val ins = if (gStart == gCur) "\$" + gStart else "SUM(\$" + gStart + ",\$" + gCur + ")"
+                        val c = MemoStore.caret.coerceIn(0, MemoStore.text.length)
+                        MemoStore.setLocal(
+                            this,
+                            MemoStore.text.substring(0, c) + ins + MemoStore.text.substring(c),
+                            c + ins.length
+                        )
+                        refreshFromStore()
+                    }
+                    highlightGutter()
+                }
+            }
+            true
+        }
         edit.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             binding.memoGutterScroll.scrollTo(0, scrollY)
             binding.memoResultsScroll.scrollTo(0, scrollY)
