@@ -115,9 +115,9 @@
   #memoText{flex:1;min-width:0;margin:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:18px;line-height:1.7;resize:none;font-family:inherit;white-space:pre;overflow:auto}
   #memoGutter{width:32px;flex:none;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 7px 14px 0;text-align:right;color:var(--muted);font-family:inherit;touch-action:none;cursor:pointer}
   #memoResults{width:118px;flex:none;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 10px 14px 6px;text-align:right;font-family:inherit}
-  #memoDivider{width:14px;flex:none;cursor:col-resize;touch-action:none;display:flex;align-items:stretch;justify-content:center}
+  #memoDivider,#memoGutterDiv{width:14px;flex:none;cursor:col-resize;touch-action:none;display:flex;align-items:stretch;justify-content:center}
   .memo-div-bar{width:3px;border-radius:2px;background:var(--line)}
-  #memoDivider:active .memo-div-bar{background:var(--accent)}
+  #memoDivider:active .memo-div-bar,#memoGutterDiv:active .memo-div-bar{background:var(--accent)}
   .memo-num-cell{color:var(--accent);white-space:nowrap;overflow:hidden}
   .memo-err-cell{color:var(--danger);white-space:nowrap}
   .memo-lnum{white-space:nowrap}
@@ -175,6 +175,9 @@
   .header-row{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .header-row::-webkit-scrollbar{display:none}
   button:disabled{opacity:.38}
+  .memo-head{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .memo-head::-webkit-scrollbar{display:none}
+  .memo-head>*{flex:none}
   #settingsModal{align-items:stretch;padding:0}
   #settingsModal .modal-panel{width:100%;max-width:none;height:100dvh;max-height:none;border-radius:0;border:none}
   .foot{color:var(--muted);font-size:11.5px;text-align:center;margin-top:26px;line-height:1.7}
@@ -468,20 +471,16 @@
 
 <!-- 共有メモ（テキストエディタ）オーバーレイ：開閉は端末ごと -->
 <div id="memoOverlay">
-  <div class="ovl-head">
-    <button class="iconbtn" id="memoUndoBtn">↩ アンドゥ</button>
-    <button class="iconbtn" id="memoRedoBtn">↪ リドゥ</button>
-    <div class="row" style="gap:4px;margin:0 0 0 6px;flex:none">
-      <button class="iconbtn" id="memoModeDec">小数</button>
-      <button class="iconbtn" id="memoModeFloor">切捨</button>
-      <button class="iconbtn" id="memoModeCeil">繰上</button>
-      <button class="iconbtn" id="memoModeRound">四捨五入</button>
-    </div>
-    <div class="sub" id="memoSyncState"></div>
+  <div class="ovl-head memo-head">
+    <button class="iconbtn" id="memoUndoBtn" title="アンドゥ">↩</button>
+    <button class="iconbtn" id="memoRedoBtn" title="リドゥ">↪</button>
+    <button class="iconbtn" id="memoModeBtn" title="表示形式の切り替え（小数／切捨／繰上／四捨五入）">小数</button>
     <button class="ovl-close" id="memoCloseBtn" aria-label="メモを閉じる">✕</button>
+    <div class="sub" id="memoSyncState"></div>
   </div>
   <div id="memoBody">
     <div id="memoGutter"></div>
+    <div id="memoGutterDiv"><div class="memo-div-bar"></div></div>
     <textarea id="memoText" inputmode="none" placeholder="全端末で共有されるメモです。数式を書くと右に計算結果が出ます（$1 で1行目を参照、sum($1,$3) で合計）。入力は ⌨️ キーボード画面や他の端末から。"></textarea>
     <div id="memoDivider"><div class="memo-div-bar"></div></div>
     <div id="memoResults"></div>
@@ -530,7 +529,7 @@
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (id)=>document.getElementById(id);
-const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log", lang:"syncAlarm.lang", secClosed:"syncAlarm.secClosed", theme:"syncAlarm.theme", resW:"syncAlarm.memoResW", mode:"syncAlarm.memoMode" };
+const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log", lang:"syncAlarm.lang", secClosed:"syncAlarm.secClosed", theme:"syncAlarm.theme", resW:"syncAlarm.memoResW", mode:"syncAlarm.memoMode", gutW:"syncAlarm.memoGutW" };
 let lastTimerH = 0, lastTimerM = 10; // タイマー追加時のデフォルト（前回設定した時間を全端末で共有）
 try{ const tl = JSON.parse(localStorage.getItem(LS.timerLast) || "null"); if(tl && Number.isFinite(tl.h) && Number.isFinite(tl.m)){ lastTimerH = tl.h; lastTimerM = tl.m; } }catch(_){}
 const DAYNAMES = ["日","月","火","水","木","金","土"];
@@ -1145,13 +1144,12 @@ function memoSetLocal(newText, newCaret){
   if(!memoApplyingHist) memoScheduleHist();
 }
 /* アンドゥ／リドゥ（数式メモ帳と同じ：編集が500ms止まったら1履歴として確定。履歴はこの端末のみ） */
+let memoMode = localStorage.getItem(LS.mode) || "decimal"; // 表示形式（小数/切捨/繰上/四捨五入）。ボタン描画より前に宣言すること
 let memoUndoStack = [{ text: memoStr, caret: memoCaretPos }], memoRedoStack = [], memoHistTimer = null, memoApplyingHist = false;
 function memoRenderHistBtns(){
   const u = $("memoUndoBtn"), r = $("memoRedoBtn");
   if(u) u.disabled = memoUndoStack.length <= 1;
   if(r) r.disabled = memoRedoStack.length === 0;
-  if(u) u.textContent = "↩ " + tx("アンドゥ");
-  if(r) r.textContent = "↪ " + tx("リドゥ");
 }
 function memoScheduleHist(){
   clearTimeout(memoHistTimer);
@@ -1184,23 +1182,17 @@ function memoRedo(){
 }
 $("memoUndoBtn").addEventListener("click", memoUndo);
 $("memoRedoBtn").addEventListener("click", memoRedo);
-/* 表示形式ボタン（小数／切捨／繰上／四捨五入。この端末のみ） */
-function memoRenderModeBtns(){
-  const map = { decimal: "memoModeDec", floor: "memoModeFloor", ceil: "memoModeCeil", round: "memoModeRound" };
-  for(const k of Object.keys(map)){
-    const b = $(map[k]);
-    b.classList.toggle("primary", memoMode === k);
-    b.textContent = tx(k === "decimal" ? "小数" : k === "floor" ? "切捨" : k === "ceil" ? "繰上" : "四捨五入");
-  }
-}
-for(const [id, mode] of [["memoModeDec","decimal"],["memoModeFloor","floor"],["memoModeCeil","ceil"],["memoModeRound","round"]]){
-  $(id).addEventListener("click", ()=>{
-    memoMode = mode;
-    try{ localStorage.setItem(LS.mode, mode); }catch(_){}
-    memoRenderModeBtns();
-    memoRenderCalc();
-  });
-}
+/* 表示形式トグル（小数→切捨→繰上→四捨五入と順に切り替わる。この端末のみ） */
+const MEMO_MODES = ["decimal", "floor", "ceil", "round"];
+const MEMO_MODE_LABELS = { decimal: "小数", floor: "切捨", ceil: "繰上", round: "四捨五入" };
+function memoRenderModeBtns(){ $("memoModeBtn").textContent = tx(MEMO_MODE_LABELS[memoMode] || "小数"); }
+$("memoModeBtn").addEventListener("click", ()=>{
+  const i = MEMO_MODES.indexOf(memoMode);
+  memoMode = MEMO_MODES[(i + 1) % MEMO_MODES.length];
+  try{ localStorage.setItem(LS.mode, memoMode); }catch(_){}
+  memoRenderModeBtns();
+  memoRenderCalc();
+});
 memoRenderModeBtns();
 memoRenderHistBtns();
 function memoRenderViews(){
@@ -1330,8 +1322,8 @@ function memoEvaluate(lines){
   }
   return res;
 }
-/* 表示形式（数式メモ帳と同じ）：小数＝そのまま、切捨・繰上・四捨五入は整数への丸め。表示だけに効き、計算には影響しない */
-let memoMode = localStorage.getItem(LS.mode) || "decimal";
+/* 表示形式（数式メモ帳と同じ）：小数＝そのまま、切捨・繰上・四捨五入は整数への丸め。表示だけに効き、計算には影響しない。
+   モード変数 memoMode は履歴まわり（上の方）で宣言している（ここで宣言すると初期化前に呼ばれて起動エラーになる） */
 function memoApplyMode(n){
   if(memoMode === "floor") return Math.floor(n);
   if(memoMode === "ceil") return Math.ceil(n);
@@ -1369,9 +1361,13 @@ function memoRenderCalc(){
     else if(r.type === "error"){ cell.className = "memo-err-cell"; cell.textContent = "ERR"; }
     rel.appendChild(cell);
   });
-  // 行番号列は、最大の行番号が折り返さない幅に自動で合わせる
+  // 行番号列は、最大の行番号が収まる幅に自動で合わせる（手動で広げた幅よりは狭くしない）
   const digits = String(lines.length).length;
-  $("memoGutter").style.width = Math.max(26, Math.ceil(digits * memoFontPx * 0.62) + 14) + "px";
+  const gtx = memoRenderCalc.gtx || (memoRenderCalc.gtx = document.createElement("canvas").getContext("2d"));
+  gtx.font = Math.max(10, memoFontPx - 4) + "px " + (getComputedStyle($("memoText")).fontFamily || "sans-serif");
+  const needW = Math.ceil(gtx.measureText("9".repeat(digits)).width) + 18;
+  const manW = parseInt(localStorage.getItem(LS.gutW) || "0", 10) || 0;
+  $("memoGutter").style.width = Math.max(30, needW, manW) + "px";
   memoAutoFitResults(res);
   memoSyncScroll();
 }
@@ -1521,7 +1517,30 @@ $("memoText").addEventListener("scroll", memoSyncScroll);
   div.addEventListener("pointerup", end);
   div.addEventListener("pointercancel", end);
 })();
-/* 2本指ツイストで画面を90度回転する（メモ画面・キーボード画面。この端末だけの見た目） */
+/* 行番号列の幅：行番号と本文の区切り（垂直バー）を左右にドラッグして変更する（端末ごとに保存） */
+(function(){
+  const div = $("memoGutterDiv"), gut = $("memoGutter"), body = $("memoBody");
+  let dragging = false, startX = 0, startW = 0;
+  div.addEventListener("pointerdown", (e)=>{
+    dragging = true; startX = e.clientX; startW = gut.getBoundingClientRect().width;
+    try{ div.setPointerCapture(e.pointerId); }catch(_){}
+    e.preventDefault();
+  });
+  div.addEventListener("pointermove", (e)=>{
+    if(!dragging) return;
+    const r = body.getBoundingClientRect();
+    const w = Math.max(30, Math.min(r.width - 260, Math.round(startW + (e.clientX - startX))));
+    gut.style.width = w + "px";
+  });
+  const end = ()=>{
+    if(!dragging) return;
+    dragging = false;
+    try{ localStorage.setItem(LS.gutW, String(Math.round(gut.getBoundingClientRect().width))); }catch(_){}
+  };
+  div.addEventListener("pointerup", end);
+  div.addEventListener("pointercancel", end);
+})();
+/* 2本指ツイストで画面を90度回転する（メモ画面のみ。この端末だけの見た目） */
 let lastTwistAt = 0;
 function applyOverlayRot(el, deg){
   deg = ((deg % 360) + 360) % 360;
@@ -1558,7 +1577,6 @@ function attachTwist(el){
   el.addEventListener("touchcancel", ()=>{ baseAngle = null; });
 }
 attachTwist($("memoOverlay"));
-attachTwist($("kbdOverlay"));
 /* 全画面キーボード（この画面独自のキー配列。OSキーボードは使わない） */
 let kbdMode = "os"; // os | board（50音モードは廃止し、OS標準キーボードに置き換えた。独自キーボードはABC＋123統合）
 let kbdShiftMode = 0; // 0=オフ / 1=次の1文字だけ大文字 / 2=CAPS（Shiftのダブルタップで切替）
