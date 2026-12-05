@@ -17,8 +17,8 @@ android {
         applicationId = "com.pluteus.syncalarm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 32
-        versionName = "3.11"
+        versionCode = 33
+        versionName = "3.12"
         // WebRTCライブラリのネイティブ部分は実機アーキテクチャのみに絞ってAPKを小さく保つ
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

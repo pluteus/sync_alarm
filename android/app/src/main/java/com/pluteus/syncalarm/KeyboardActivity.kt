@@ -31,8 +31,7 @@ import com.pluteus.syncalarm.databinding.ActivityKeyboardBinding
 class KeyboardActivity : AppCompatActivity() {
 
     companion object {
-        private var rotStep = 0 // ツイスト回転の段階（再生成をまたいで保持）
-        private var savedMode = "os" // 回転による再生成でも入力モードを保つ
+        private var savedMode = "os" // 画面の再生成でも入力モードを保つ
     }
 
     private lateinit var binding: ActivityKeyboardBinding
@@ -174,23 +173,7 @@ class KeyboardActivity : AppCompatActivity() {
         applyMode(focusOs = m == "os")
     }
 
-    // 2本指ツイストで画面を90度回転する
-    private val twist = TwistDetector { dir -> rotateScreen(dir) }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        twist.onTouch(ev)
-        return super.dispatchTouchEvent(ev)
-    }
-
-    private fun rotateScreen(dir: Int) {
-        rotStep = (rotStep + dir + 4) % 4
-        requestedOrientation = when (rotStep) {
-            1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-            3 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
-    }
 
     private fun applyMode(focusOs: Boolean) {
         val isOs = mode == "os"

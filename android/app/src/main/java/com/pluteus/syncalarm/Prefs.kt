@@ -15,6 +15,7 @@ object Prefs {
     private const val KEY_LANG = "lang"
     private const val KEY_THEME = "uiTheme"
     private const val KEY_MEMO_RES_W = "memoResW"
+    private const val KEY_MEMO_GUT_W = "memoGutW"
     private const val KEY_SEC_CLOSED = "secClosed"
     private const val KEY_TIMER_H = "lastTimerHours"
     private const val KEY_TIMER_M = "lastTimerMinutes"
@@ -92,6 +93,13 @@ object Prefs {
 
     fun setMemoResW(ctx: Context, wDp: Float) {
         sp(ctx).edit().putFloat(KEY_MEMO_RES_W, wDp).apply()
+    }
+
+    /** メモ画面の行番号列の手動幅（dp、0 = 自動のみ）。 */
+    fun memoGutW(ctx: Context): Float = sp(ctx).getFloat(KEY_MEMO_GUT_W, 0f)
+
+    fun setMemoGutW(ctx: Context, wDp: Float) {
+        sp(ctx).edit().putFloat(KEY_MEMO_GUT_W, wDp).apply()
     }
 
     /** メイン画面で折りたたまれているセクション（"a"=アラーム / "t"=タイマー）。既定は全て表示。 */

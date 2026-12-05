@@ -167,14 +167,40 @@ class MemoActivity : AppCompatActivity() {
         MemoStore.onHistoryChanged = { refreshHistBtns() }
         refreshHistBtns()
         renderModeBtns()
-        for ((btn, m) in listOf(
-            binding.memoModeDec to "decimal", binding.memoModeFloor to "floor",
-            binding.memoModeCeil to "ceil", binding.memoModeRound to "round"
-        )) {
-            btn.setOnClickListener {
-                MemoStore.setDispMode(this, m)
-                renderModeBtns()
-                rebuildResults()
+        binding.memoModeBtn.setOnClickListener {
+            val modes = listOf("decimal", "floor", "ceil", "round")
+            val next = modes[(modes.indexOf(MemoStore.dispMode(this)) + 1) % modes.size]
+            MemoStore.setDispMode(this, next)
+            renderModeBtns()
+            rebuildResults()
+        }
+
+        // 行番号列の幅：行番号と本文の区切り（垂直バー）を左右にドラッグして変更する
+        run {
+            val density = resources.displayMetrics.density
+            var startX = 0f
+            var startW = 0
+            binding.memoGutterDiv.setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = e.rawX
+                        startW = binding.memoGutterScroll.layoutParams.width
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val parentW = (binding.memoGutterScroll.parent as? android.view.View)?.width ?: 0
+                        val maxW = if (parentW > 0) parentW - (260 * density).toInt() else Int.MAX_VALUE
+                        val nw = (startW + (e.rawX - startX).toInt()).coerceIn((30 * density).toInt(), maxW)
+                        binding.memoGutterScroll.layoutParams = binding.memoGutterScroll.layoutParams.apply { width = nw }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        Prefs.setMemoGutW(this, binding.memoGutterScroll.layoutParams.width / density)
+                        true
+                    }
+                    else -> false
+                }
             }
         }
 
@@ -272,10 +298,16 @@ class MemoActivity : AppCompatActivity() {
             }
             results.addView(cell)
         }
-        // 行番号列は、最大の行番号が折り返さない幅に自動で合わせる
+        // 行番号列は、最大の行番号が収まる幅に自動で合わせる（手動で広げた幅よりは狭くしない）
         val digits = lines.size.toString().length
-        val gw = (digits * (MemoStore.fontSp - 2f).coerceAtLeast(10f) * 0.62f * resources.displayMetrics.scaledDensity + 14 * resources.displayMetrics.density).toInt()
-        binding.memoGutterCol.layoutParams = binding.memoGutterCol.layoutParams.apply { width = gw.coerceAtLeast((26 * resources.displayMetrics.density).toInt()) }
+        val gPaint = android.graphics.Paint().apply {
+            textSize = (MemoStore.fontSp - 4f).coerceAtLeast(10f) * resources.displayMetrics.scaledDensity
+            typeface = binding.memoEdit.typeface
+        }
+        val needW = gPaint.measureText("9".repeat(digits)).toInt() + (18 * resources.displayMetrics.density).toInt()
+        val manW = (Prefs.memoGutW(this) * resources.displayMetrics.density).toInt()
+        val gw = maxOf(needW, manW, (30 * resources.displayMetrics.density).toInt())
+        binding.memoGutterScroll.layoutParams = binding.memoGutterScroll.layoutParams.apply { width = gw }
         autoFitResultsWidth(res)
         binding.memoGutterScroll.scrollTo(0, edit.scrollY)
         binding.memoResultsScroll.scrollTo(0, edit.scrollY)
@@ -289,14 +321,12 @@ class MemoActivity : AppCompatActivity() {
     }
 
     private fun renderModeBtns() {
-        val mode = MemoStore.dispMode(this)
-        for ((btn, m) in listOf(
-            binding.memoModeDec to "decimal", binding.memoModeFloor to "floor",
-            binding.memoModeCeil to "ceil", binding.memoModeRound to "round"
-        )) {
-            val active = mode == m
-            btn.backgroundTintList = ContextCompat.getColorStateList(this, if (active) R.color.accent else R.color.panel2)
-            btn.setTextColor(ContextCompat.getColor(this, if (active) R.color.bg else R.color.text))
+        // 表示形式トグル：現在のモード名を表示し、タップで順に切り替わる
+        binding.memoModeBtn.text = when (MemoStore.dispMode(this)) {
+            "floor" -> "切捨"
+            "ceil" -> "繰上"
+            "round" -> "四捨五入"
+            else -> "小数"
         }
     }
 
