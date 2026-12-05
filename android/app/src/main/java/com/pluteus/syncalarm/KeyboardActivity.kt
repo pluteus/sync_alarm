@@ -29,8 +29,14 @@ import com.pluteus.syncalarm.databinding.ActivityKeyboardBinding
  * 入力した文字は MemoStore 経由で全端末の共有メモに反映される。
  */
 class KeyboardActivity : AppCompatActivity() {
+
+    companion object {
+        private var rotStep = 0 // ツイスト回転の段階（再生成をまたいで保持）
+        private var savedMode = "os" // 回転による再生成でも入力モードを保つ
+    }
+
     private lateinit var binding: ActivityKeyboardBinding
-    private var mode = "os" // os | board（独自キーボードはABC＋123統合）
+    private var mode = savedMode // os | board（独自キーボードはABC＋123統合）
     private var shiftMode = 0 // 0=オフ / 1=次の1文字だけ / 2=CAPS
     private var lastShiftTap = 0L
     private var applyingOs = false
@@ -113,6 +119,7 @@ class KeyboardActivity : AppCompatActivity() {
             }
             false
         }
+        if (mode != "os") buildBoard() // 回転による再生成時はボードを作り直す
         applyMode(focusOs = false)
     }
 
@@ -162,8 +169,27 @@ class KeyboardActivity : AppCompatActivity() {
 
     private fun setMode(m: String) {
         mode = m
+        savedMode = m
         if (m != "os") buildBoard()
         applyMode(focusOs = m == "os")
+    }
+
+    // 2本指ツイストで画面を90度回転する
+    private val twist = TwistDetector { dir -> rotateScreen(dir) }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        twist.onTouch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun rotateScreen(dir: Int) {
+        rotStep = (rotStep + dir + 4) % 4
+        requestedOrientation = when (rotStep) {
+            1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+            3 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
     }
 
     private fun applyMode(focusOs: Boolean) {

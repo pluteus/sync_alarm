@@ -33,6 +33,8 @@ object Lang {
         "接続中の端末" to "Connected devices",
         "表示言語設定" to "Language",
         "停止" to "Stop",
+        "一時停止" to "Pause",
+        "再開" to "Resume",
         "行を削除" to "Delete line",
         "テーマ" to "Theme",
         "ダーク" to "Dark",

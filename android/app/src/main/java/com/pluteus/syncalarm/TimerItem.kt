@@ -12,7 +12,8 @@ data class TimerItem(
     val id: String,
     val label: String,
     val durationMs: Long,
-    val endsAtMs: Long
+    val endsAtMs: Long,
+    val pausedMs: Long = 0L // 一時停止中の残り時間（0 = 一時停止していない）
 ) {
     /** 鳴動画面などに表示する設定時間（H:MM 形式）。 */
     fun durationText(): String {
@@ -26,7 +27,8 @@ data class TimerItem(
             id = d.id,
             label = d.getString("label") ?: "",
             durationMs = (d.get("durationMs") as? Number)?.toLong() ?: 0L,
-            endsAtMs = (d.get("endsAtMs") as? Number)?.toLong() ?: 0L
+            endsAtMs = (d.get("endsAtMs") as? Number)?.toLong() ?: 0L,
+            pausedMs = (d.get("pausedMs") as? Number)?.toLong() ?: 0L
         )
     }
 }

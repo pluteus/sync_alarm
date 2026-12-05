@@ -12,13 +12,58 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
+        <Button
+            android:id="@+id/memoUndoBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="📝 共有メモ"
-            android:textColor="@color/text"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:minWidth="0dp"
+            android:text="↩ アンドゥ"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/memoRedoBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="↪ リドゥ"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/memoModeDec"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:minWidth="0dp"
+            android:text="小数"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/memoModeFloor"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="切捨"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/memoModeCeil"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="繰上"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/memoModeRound"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="四捨五入"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/memoSyncState"
@@ -28,14 +73,6 @@
             android:layout_weight="1"
             android:textColor="@color/muted"
             android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/memoSum"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:textColor="@color/accent"
-            android:textSize="13sp" />
 
         <Button
             android:id="@+id/memoCloseBtn"

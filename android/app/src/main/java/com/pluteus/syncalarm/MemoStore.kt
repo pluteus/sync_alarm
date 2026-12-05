@@ -50,6 +50,7 @@ object MemoStore {
         caret = text.length
         lastSentCaret = caret
         fontSp = p.getFloat("fontSp", 18f)
+        resetHistory()
         reg = doc.addSnapshotListener { snap, _ ->
             if (snap == null || !snap.exists()) return@addSnapshotListener
             val remoteCaret = snap.getLong("caret")?.toInt()
@@ -71,6 +72,7 @@ object MemoStore {
                 } else if (caret > text.length) {
                     caret = text.length
                 }
+                resetHistory() // 他端末の編集が来たら、この端末の履歴はそこを起点にし直す
                 persist(ctx)
                 onRemoteUpdate?.invoke()
             } else if (remoteCaret != null && remoteCaret != caret &&
@@ -102,6 +104,68 @@ object MemoStore {
         val r = Runnable { flush(ctx) }
         pendingWrite = r
         handler.postDelayed(r, 350)
+        if (!applyingHist) scheduleHist()
+    }
+
+    /* アンドゥ／リドゥ（編集が500ms止まったら1履歴として確定。履歴はこの端末のみ） */
+    data class HistState(val text: String, val caret: Int)
+
+    private val undoStack = mutableListOf<HistState>()
+    private val redoStack = mutableListOf<HistState>()
+    private var applyingHist = false
+    private var histRunnable: Runnable? = null
+    var onHistoryChanged: (() -> Unit)? = null
+
+    fun canUndo(): Boolean = undoStack.size > 1
+    fun canRedo(): Boolean = redoStack.isNotEmpty()
+
+    private fun resetHistory() {
+        undoStack.clear()
+        undoStack.add(HistState(text, caret))
+        redoStack.clear()
+        onHistoryChanged?.invoke()
+    }
+
+    private fun scheduleHist() {
+        histRunnable?.let { handler.removeCallbacks(it) }
+        val r = Runnable {
+            val top = undoStack.lastOrNull()
+            if (top == null || top.text != text) {
+                undoStack.add(HistState(text, caret))
+                while (undoStack.size > 200) undoStack.removeAt(0)
+                redoStack.clear()
+            }
+            onHistoryChanged?.invoke()
+        }
+        histRunnable = r
+        handler.postDelayed(r, 500)
+    }
+
+    fun undo(ctx: Context) {
+        if (undoStack.size <= 1) return
+        redoStack.add(undoStack.removeAt(undoStack.size - 1))
+        val prev = undoStack.last()
+        applyingHist = true
+        setLocal(ctx, prev.text, prev.caret)
+        applyingHist = false
+        onHistoryChanged?.invoke()
+    }
+
+    fun redo(ctx: Context) {
+        if (redoStack.isEmpty()) return
+        val nxt = redoStack.removeAt(redoStack.size - 1)
+        undoStack.add(nxt)
+        applyingHist = true
+        setLocal(ctx, nxt.text, nxt.caret)
+        applyingHist = false
+        onHistoryChanged?.invoke()
+    }
+
+    /** 表示形式（小数／切捨／繰上／四捨五入。この端末のみ）。 */
+    fun dispMode(ctx: Context): String = prefs(ctx).getString("mode", "decimal") ?: "decimal"
+
+    fun setDispMode(ctx: Context, m: String) {
+        prefs(ctx).edit().putString("mode", m).apply()
     }
 
     /** 画面を閉じるときなどに未送信分をすぐ送る。 */

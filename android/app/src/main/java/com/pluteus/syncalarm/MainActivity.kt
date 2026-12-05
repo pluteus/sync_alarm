@@ -258,7 +258,7 @@ class MainActivity : AppCompatActivity() {
                     "anchor" to (anchor ?: "feet"),
                     "motion" to null,
                     "prep" to null,
-                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0),
+                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0, "fov" to 32.0),
                     "viewBy" to Prefs.deviceId(this@MainActivity),
                     "startedBy" to Prefs.deviceName(this@MainActivity),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -415,13 +415,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var lastPrepKey = ""
+    private var lastPrepStage = 0
+
+    /** 鳴動前の自動準備（アプリを開いている間）：鳴動が近づいたら時刻同期と曲の読み込みを行う。 */
+    private fun ringPrepCheck(now: Long) {
+        var next: Long? = null
+        var key = ""
+        for (a in alarms) {
+            if (!a.enabled) continue
+            val t = a.nextFire(now) ?: continue
+            if (next == null || t < next!!) { next = t; key = "a:" + a.id + "@" + t }
+        }
+        for (t in timers) {
+            if (t.endsAtMs > now && (next == null || t.endsAtMs < next!!)) { next = t.endsAtMs; key = "t:" + t.id + "@" + t.endsAtMs }
+        }
+        val su = (stateMap?.get("snoozeUntil") as? Number)?.toLong()
+        if (su != null && su > now && (next == null || su < next!!)) { next = su; key = "s@" + su }
+        val n = next
+        if (n == null) { lastPrepKey = ""; lastPrepStage = 0; return }
+        if (key != lastPrepKey) { lastPrepKey = key; lastPrepStage = 0 }
+        val until = n - now
+        if (until <= 150_000 && lastPrepStage < 1) {
+            lastPrepStage = 1
+            lifecycleScope.launch { RingPrep.run(this@MainActivity) }
+        }
+        if (until <= 25_000 && lastPrepStage < 2) {
+            lastPrepStage = 2
+            lifecycleScope.launch { TimeSync.calibrate(this@MainActivity, Prefs.timeServer(this@MainActivity)) }
+        }
+    }
+
     private fun tickClock() {
         if (binding.mainLayout.visibility != View.VISIBLE) return
         val now = TimeSync.now(this)
         // タイマーの残り時間を更新する
         for (t in timers) {
-            timerRemainViews[t.id]?.text = if (t.endsAtMs <= 0) hmsText(t.durationMs) else hmsText(t.endsAtMs - now)
+            timerRemainViews[t.id]?.text = when {
+                t.endsAtMs > 0 -> hmsText(t.endsAtMs - now)
+                t.pausedMs > 0 -> hmsText(t.pausedMs)
+                else -> hmsText(t.durationMs)
+            }
         }
+        ringPrepCheck(now)
         binding.clockText.text = SimpleDateFormat("HH:mm:ss", Locale.JAPAN).format(Date(now))
         binding.dateText.text = SimpleDateFormat("M月d日（E）", Locale.JAPAN).format(Date(now))
         val snoozeUntil = (stateMap?.get("snoozeUntil") as? Number)?.toLong()
@@ -533,12 +569,18 @@ class MainActivity : AppCompatActivity() {
         }
         for (t in timers) {
             val row = ItemTimerBinding.inflate(LayoutInflater.from(this), container, false)
-            val standby = t.endsAtMs <= 0 // endsAtMs=0 は「開始待ち」（開始ボタンでスタート）
-            // 行の表記は時:分:秒：開始待ちは「H:MM:SS 開始 編集 削除」、実行中は「H:MM:SS 停止 編集 削除」
-            row.remainText.text = if (standby) hmsText(t.durationMs) else hmsText(t.endsAtMs - TimeSync.now(this))
+            val paused = t.endsAtMs <= 0 && t.pausedMs > 0 // 一時停止中（残り時間を保持）
+            val standby = t.endsAtMs <= 0 && !paused // endsAtMs=0 は「開始待ち」（開始ボタンでスタート）
+            // 行の表記は時:分:秒：開始待ちは「H:MM:SS 開始 編集 削除」、実行中は「H:MM:SS 一時停止 編集 削除」、一時停止中は「H:MM:SS 再開 編集 削除」
+            row.remainText.text = when {
+                standby -> hmsText(t.durationMs)
+                paused -> hmsText(t.pausedMs)
+                else -> hmsText(t.endsAtMs - TimeSync.now(this))
+            }
             timerRemainViews[t.id] = row.remainText
             row.startBtn.text = Lang.s(this, "開始")
-            row.stopBtn.text = Lang.s(this, "停止")
+            row.stopBtn.text = Lang.s(this, "一時停止")
+            row.resumeBtn.text = Lang.s(this, "再開")
             row.editBtn.text = Lang.s(this, "編集")
             row.deleteBtn.text = Lang.s(this, "削除")
             if (standby) {
@@ -548,6 +590,19 @@ class MainActivity : AppCompatActivity() {
                     Repo.timersCol(uid)?.document(t.id)?.update(
                         mapOf(
                             "endsAtMs" to TimeSync.now(this) + t.durationMs,
+                            "pausedMs" to 0L,
+                            "startedBy" to Prefs.deviceName(this)
+                        )
+                    )
+                }
+            } else if (paused) {
+                row.resumeBtn.visibility = View.VISIBLE
+                row.resumeBtn.setOnClickListener {
+                    val uid = Repo.uid() ?: return@setOnClickListener
+                    Repo.timersCol(uid)?.document(t.id)?.update(
+                        mapOf(
+                            "endsAtMs" to TimeSync.now(this) + t.pausedMs,
+                            "pausedMs" to 0L,
                             "startedBy" to Prefs.deviceName(this)
                         )
                     )
@@ -556,7 +611,12 @@ class MainActivity : AppCompatActivity() {
                 row.stopBtn.visibility = View.VISIBLE
                 row.stopBtn.setOnClickListener {
                     val uid = Repo.uid() ?: return@setOnClickListener
-                    Repo.timersCol(uid)?.document(t.id)?.update(mapOf("endsAtMs" to 0L))
+                    Repo.timersCol(uid)?.document(t.id)?.update(
+                        mapOf(
+                            "endsAtMs" to 0L,
+                            "pausedMs" to (t.endsAtMs - TimeSync.now(this)).coerceAtLeast(0L)
+                        )
+                    )
                 }
             }
             row.editBtn.setOnClickListener { showTimerDialog(t) }
@@ -646,7 +706,8 @@ class MainActivity : AppCompatActivity() {
                             "hours" to h,
                             "minutes" to m,
                             "durationMs" to total,
-                            "endsAtMs" to endsAt
+                            "endsAtMs" to endsAt,
+                            "pausedMs" to 0L
                         )
                     )
                 } else {
@@ -1199,6 +1260,12 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
         dialog.show()
+        // 設定はフルスクリーン表示にする（テーマの色も当てる）
+        dialog.window?.setLayout(
+            android.view.WindowManager.LayoutParams.MATCH_PARENT,
+            android.view.WindowManager.LayoutParams.MATCH_PARENT
+        )
+        dialog.window?.setBackgroundDrawableResource(R.color.panel)
     }
 
     private fun updatePermWarning() {

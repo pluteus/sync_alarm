@@ -1,5 +1,6 @@
 package com.pluteus.syncalarm
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -18,6 +19,10 @@ import com.pluteus.syncalarm.databinding.ActivityMemoBinding
  * 本文は MemoStore 経由で全端末と同期する。
  */
 class MemoActivity : AppCompatActivity() {
+
+    companion object {
+        private var rotStep = 0 // ツイスト回転の段階（再生成をまたいで保持）
+    }
     private lateinit var binding: ActivityMemoBinding
     private var applyingRemote = false
     private lateinit var scaleDetector: ScaleGestureDetector
@@ -156,6 +161,23 @@ class MemoActivity : AppCompatActivity() {
             true
         }
 
+        // アンドゥ／リドゥと表示形式（小数／切捨／繰上／四捨五入）
+        binding.memoUndoBtn.setOnClickListener { MemoStore.undo(this); refreshFromStore() }
+        binding.memoRedoBtn.setOnClickListener { MemoStore.redo(this); refreshFromStore() }
+        MemoStore.onHistoryChanged = { refreshHistBtns() }
+        refreshHistBtns()
+        renderModeBtns()
+        for ((btn, m) in listOf(
+            binding.memoModeDec to "decimal", binding.memoModeFloor to "floor",
+            binding.memoModeCeil to "ceil", binding.memoModeRound to "round"
+        )) {
+            btn.setOnClickListener {
+                MemoStore.setDispMode(this, m)
+                renderModeBtns()
+                rebuildResults()
+            }
+        }
+
         binding.memoCloseBtn.setOnClickListener { finish() }
         MemoStore.onSyncState = { msg -> binding.memoSyncState.text = msg }
     }
@@ -166,9 +188,28 @@ class MemoActivity : AppCompatActivity() {
         refreshFromStore()
     }
 
+    // 2本指ツイストで画面を90度回転する
+    private val twist = TwistDetector { dir -> rotateScreen(dir) }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        twist.onTouch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun rotateScreen(dir: Int) {
+        rotStep = (rotStep + dir + 4) % 4
+        requestedOrientation = when (rotStep) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            2 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+            3 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         MemoStore.onRemoteUpdate = null
+        MemoStore.onHistoryChanged = null
         MemoStore.flushNow(this)
     }
 
@@ -217,7 +258,7 @@ class MemoActivity : AppCompatActivity() {
                 maxLines = 1
                 when (val r = res[i]) {
                     is MemoCalc.R.Num -> {
-                        text = MemoCalc.fmtN(r.v)
+                        text = MemoCalc.fmtN(r.v, MemoStore.dispMode(this@MemoActivity))
                         setTextColor(ContextCompat.getColor(this@MemoActivity, R.color.accent))
                         sum += r.v
                         has = true
@@ -231,10 +272,32 @@ class MemoActivity : AppCompatActivity() {
             }
             results.addView(cell)
         }
-        binding.memoSum.text = if (has) "合計 " + MemoCalc.fmtN(sum) else ""
+        // 行番号列は、最大の行番号が折り返さない幅に自動で合わせる
+        val digits = lines.size.toString().length
+        val gw = (digits * (MemoStore.fontSp - 2f).coerceAtLeast(10f) * 0.62f * resources.displayMetrics.scaledDensity + 14 * resources.displayMetrics.density).toInt()
+        binding.memoGutterCol.layoutParams = binding.memoGutterCol.layoutParams.apply { width = gw.coerceAtLeast((26 * resources.displayMetrics.density).toInt()) }
         autoFitResultsWidth(res)
         binding.memoGutterScroll.scrollTo(0, edit.scrollY)
         binding.memoResultsScroll.scrollTo(0, edit.scrollY)
+    }
+
+    private fun refreshHistBtns() {
+        binding.memoUndoBtn.isEnabled = MemoStore.canUndo()
+        binding.memoRedoBtn.isEnabled = MemoStore.canRedo()
+        binding.memoUndoBtn.alpha = if (MemoStore.canUndo()) 1f else 0.38f
+        binding.memoRedoBtn.alpha = if (MemoStore.canRedo()) 1f else 0.38f
+    }
+
+    private fun renderModeBtns() {
+        val mode = MemoStore.dispMode(this)
+        for ((btn, m) in listOf(
+            binding.memoModeDec to "decimal", binding.memoModeFloor to "floor",
+            binding.memoModeCeil to "ceil", binding.memoModeRound to "round"
+        )) {
+            val active = mode == m
+            btn.backgroundTintList = ContextCompat.getColorStateList(this, if (active) R.color.accent else R.color.panel2)
+            btn.setTextColor(ContextCompat.getColor(this, if (active) R.color.bg else R.color.text))
+        }
     }
 
     /** 計算結果の「小数点より上」が列幅に収まるよう、必要なら結果列を広げる（自動では縮めない）。 */
@@ -247,7 +310,7 @@ class MemoActivity : AppCompatActivity() {
         var maxW = 0f
         for (r in res) {
             val t = when (r) {
-                is MemoCalc.R.Num -> MemoCalc.fmtN(r.v).split(".")[0]
+                is MemoCalc.R.Num -> MemoCalc.fmtN(r.v, MemoStore.dispMode(this@MemoActivity)).split(".")[0]
                 is MemoCalc.R.Err -> "ERR"
                 else -> null
             } ?: continue

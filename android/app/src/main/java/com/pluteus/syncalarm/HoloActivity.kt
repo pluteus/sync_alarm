@@ -160,6 +160,7 @@ class HoloActivity : AppCompatActivity() {
             v.put("pan", (view["pan"] as? Number)?.toDouble() ?: 0.0)
             v.put("offX", (view["offX"] as? Number)?.toDouble() ?: 0.0)
             v.put("offZ", (view["offZ"] as? Number)?.toDouble() ?: 0.0)
+            v.put("fov", (view["fov"] as? Number)?.toDouble() ?: 32.0)
             json.put("view", v)
         }
         json.put("anchor", (data["anchor"] as? String) ?: "feet")
@@ -216,7 +217,8 @@ class HoloActivity : AppCompatActivity() {
                     "zoom" to o.optDouble("zoom", 1.0),
                     "pan" to o.optDouble("pan", 0.0),
                     "offX" to o.optDouble("offX", 0.0),
-                    "offZ" to o.optDouble("offZ", 0.0)
+                    "offZ" to o.optDouble("offZ", 0.0),
+                    "fov" to o.optDouble("fov", 32.0)
                 )
                 Repo.holoDoc(uid)?.set(
                     mapOf("view" to view, "viewBy" to Prefs.deviceId(this@HoloActivity)),
