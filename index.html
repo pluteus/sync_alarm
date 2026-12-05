@@ -172,6 +172,11 @@
   #ringOverlay.test .test{display:block}
   #stopBtn{font-size:22px;padding:20px 54px;border-radius:999px}
   #snoozeBtn{font-size:16px;padding:13px 30px;border-radius:999px}
+  .header-row{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .header-row::-webkit-scrollbar{display:none}
+  button:disabled{opacity:.38}
+  #settingsModal{align-items:stretch;padding:0}
+  #settingsModal .modal-panel{width:100%;max-width:none;height:100dvh;max-height:none;border-radius:0;border:none}
   .foot{color:var(--muted);font-size:11.5px;text-align:center;margin-top:26px;line-height:1.7}
   a{color:var(--accent)}
 </style>
@@ -360,7 +365,7 @@
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
     <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
-    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。表示中の ✕ で全端末いっせいに終了します。</p>
+    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。頭上表示では、カメラの印を上下にスワイプすると五方向のカメラが原点に向かって一斉に接近・離散し、視野の先端の白い頂点を左右にスワイプすると全カメラの画角を一斉に変更できます。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
 </div>
@@ -464,9 +469,15 @@
 <!-- 共有メモ（テキストエディタ）オーバーレイ：開閉は端末ごと -->
 <div id="memoOverlay">
   <div class="ovl-head">
-    <div class="ttl">📝 共有メモ</div>
+    <button class="iconbtn" id="memoUndoBtn">↩ アンドゥ</button>
+    <button class="iconbtn" id="memoRedoBtn">↪ リドゥ</button>
+    <div class="row" style="gap:4px;margin:0 0 0 6px;flex:none">
+      <button class="iconbtn" id="memoModeDec">小数</button>
+      <button class="iconbtn" id="memoModeFloor">切捨</button>
+      <button class="iconbtn" id="memoModeCeil">繰上</button>
+      <button class="iconbtn" id="memoModeRound">四捨五入</button>
+    </div>
     <div class="sub" id="memoSyncState"></div>
-    <div class="sub" id="memoSum" style="color:var(--accent)"></div>
     <button class="ovl-close" id="memoCloseBtn" aria-label="メモを閉じる">✕</button>
   </div>
   <div id="memoBody">
@@ -519,7 +530,7 @@
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (id)=>document.getElementById(id);
-const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log", lang:"syncAlarm.lang", secClosed:"syncAlarm.secClosed", theme:"syncAlarm.theme", resW:"syncAlarm.memoResW" };
+const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log", lang:"syncAlarm.lang", secClosed:"syncAlarm.secClosed", theme:"syncAlarm.theme", resW:"syncAlarm.memoResW", mode:"syncAlarm.memoMode" };
 let lastTimerH = 0, lastTimerM = 10; // タイマー追加時のデフォルト（前回設定した時間を全端末で共有）
 try{ const tl = JSON.parse(localStorage.getItem(LS.timerLast) || "null"); if(tl && Number.isFinite(tl.h) && Number.isFinite(tl.m)){ lastTimerH = tl.h; lastTimerM = tl.m; } }catch(_){}
 const DAYNAMES = ["日","月","火","水","木","金","土"];
@@ -529,7 +540,8 @@ let lang = localStorage.getItem(LS.lang) === "en" ? "en" : "ja";
 const EN = {
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
   "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
-  "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "一回のみ":"One-time",
+  "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "一回のみ":"One-time",
+  "小数":"Decimal", "切捨":"Floor", "繰上":"Ceil", "四捨五入":"Round", "アンドゥ":"Undo", "リドゥ":"Redo",
   "（終了）":" (done)", "（ラベルなし）":"(no label)", "このアラームを削除しますか？":"Delete this alarm?", "このタイマーを削除しますか？":"Delete this timer?",
   "タイマーはありません。":"No timers.", "接続中":"Online", "最終確認":"Last seen", "（この端末）":" (this device)", "（名前なし）":"(no name)",
   "標準":"Standard", "確実に鳴らすための許可":"Reliable ringing", "接続中の端末":"Connected devices", "UI設定":"UI", "表示言語":"Language", "テーマ":"Theme", "ダーク":"Dark", "ライト":"Light", "ホログラム":"Hologram",
@@ -617,6 +629,7 @@ let holoPending = null;    // {name, seq, clip, startedAtMs} 開始時刻待ち�
 let holoHeartbeatTimer = 0;
 let holoCommitBusy = false;
 let viewRotY = 0, viewZoom = 1, viewDirty = false, viewWriteTimer = null;
+let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される。頭上表示で視野の頂点をスワイプして変更）
 let viewOffX = 0, viewOffZ = 0; // 全カメラ共通の移動量（頭上から見た平面上のオフセット。正面端末の2本指スワイプで操作）
 let viewPan = holoAnchor === "head" ? 1 : 0; // カメラ視点の上下位置（0=足元 … 1=頭。頭足配置で初期位置が決まる）
 
@@ -1065,6 +1078,10 @@ function memoApplyRemote(text, caret){
   memoStr = text;
   memoLastSent = text;
   memoDirty = false;
+  // 他端末の編集が来たら、この端末のアンドゥ履歴はそこを起点にし直す
+  memoUndoStack = [{ text: memoStr, caret: typeof caret === "number" ? caret : memoCaretPos }];
+  memoRedoStack = [];
+  memoRenderHistBtns();
   if(typeof caret === "number"){
     memoCaretPos = Math.max(0, Math.min(caret, memoStr.length));
     memoLastSentCaret = memoCaretPos;
@@ -1125,7 +1142,67 @@ function memoSetLocal(newText, newCaret){
   memoSaveLocal();
   memoRenderViews();
   memoScheduleWrite();
+  if(!memoApplyingHist) memoScheduleHist();
 }
+/* アンドゥ／リドゥ（数式メモ帳と同じ：編集が500ms止まったら1履歴として確定。履歴はこの端末のみ） */
+let memoUndoStack = [{ text: memoStr, caret: memoCaretPos }], memoRedoStack = [], memoHistTimer = null, memoApplyingHist = false;
+function memoRenderHistBtns(){
+  const u = $("memoUndoBtn"), r = $("memoRedoBtn");
+  if(u) u.disabled = memoUndoStack.length <= 1;
+  if(r) r.disabled = memoRedoStack.length === 0;
+  if(u) u.textContent = "↩ " + tx("アンドゥ");
+  if(r) r.textContent = "↪ " + tx("リドゥ");
+}
+function memoScheduleHist(){
+  clearTimeout(memoHistTimer);
+  memoHistTimer = setTimeout(()=>{
+    const top = memoUndoStack[memoUndoStack.length - 1];
+    if(top && top.text === memoStr){ memoRenderHistBtns(); return; }
+    memoUndoStack.push({ text: memoStr, caret: memoCaretPos });
+    if(memoUndoStack.length > 200) memoUndoStack.shift();
+    memoRedoStack = [];
+    memoRenderHistBtns();
+  }, 500);
+}
+function memoApplyHist(text, caret){
+  memoApplyingHist = true;
+  memoSetLocal(text, caret);
+  memoApplyingHist = false;
+  memoRenderHistBtns();
+}
+function memoUndo(){
+  if(memoUndoStack.length <= 1) return;
+  memoRedoStack.push(memoUndoStack.pop());
+  const prev = memoUndoStack[memoUndoStack.length - 1];
+  memoApplyHist(prev.text, Math.min(prev.caret, prev.text.length));
+}
+function memoRedo(){
+  const nxt = memoRedoStack.pop();
+  if(!nxt) return;
+  memoUndoStack.push(nxt);
+  memoApplyHist(nxt.text, Math.min(nxt.caret, nxt.text.length));
+}
+$("memoUndoBtn").addEventListener("click", memoUndo);
+$("memoRedoBtn").addEventListener("click", memoRedo);
+/* 表示形式ボタン（小数／切捨／繰上／四捨五入。この端末のみ） */
+function memoRenderModeBtns(){
+  const map = { decimal: "memoModeDec", floor: "memoModeFloor", ceil: "memoModeCeil", round: "memoModeRound" };
+  for(const k of Object.keys(map)){
+    const b = $(map[k]);
+    b.classList.toggle("primary", memoMode === k);
+    b.textContent = tx(k === "decimal" ? "小数" : k === "floor" ? "切捨" : k === "ceil" ? "繰上" : "四捨五入");
+  }
+}
+for(const [id, mode] of [["memoModeDec","decimal"],["memoModeFloor","floor"],["memoModeCeil","ceil"],["memoModeRound","round"]]){
+  $(id).addEventListener("click", ()=>{
+    memoMode = mode;
+    try{ localStorage.setItem(LS.mode, mode); }catch(_){}
+    memoRenderModeBtns();
+    memoRenderCalc();
+  });
+}
+memoRenderModeBtns();
+memoRenderHistBtns();
 function memoRenderViews(){
   const ta = $("memoText");
   if($("memoOverlay").classList.contains("show") && ta.value !== memoStr){
@@ -1253,7 +1330,16 @@ function memoEvaluate(lines){
   }
   return res;
 }
+/* 表示形式（数式メモ帳と同じ）：小数＝そのまま、切捨・繰上・四捨五入は整数への丸め。表示だけに効き、計算には影響しない */
+let memoMode = localStorage.getItem(LS.mode) || "decimal";
+function memoApplyMode(n){
+  if(memoMode === "floor") return Math.floor(n);
+  if(memoMode === "ceil") return Math.ceil(n);
+  if(memoMode === "round") return Math.round(n);
+  return n;
+}
 function memoFmtN(n){
+  n = memoApplyMode(n);
   if(Math.abs(n) >= 1e9 || (n !== 0 && Math.abs(n) < 0.001)) return n.toExponential(4);
   const s = parseFloat(n.toPrecision(12)).toString();
   const parts = s.split(".");
@@ -1283,7 +1369,9 @@ function memoRenderCalc(){
     else if(r.type === "error"){ cell.className = "memo-err-cell"; cell.textContent = "ERR"; }
     rel.appendChild(cell);
   });
-  $("memoSum").textContent = has ? ((lang === "en" ? "Total " : "合計 ") + memoFmtN(sum)) : "";
+  // 行番号列は、最大の行番号が折り返さない幅に自動で合わせる
+  const digits = String(lines.length).length;
+  $("memoGutter").style.width = Math.max(26, Math.ceil(digits * memoFontPx * 0.62) + 14) + "px";
   memoAutoFitResults(res);
   memoSyncScroll();
 }
@@ -1354,6 +1442,7 @@ $("memoText").addEventListener("scroll", memoSyncScroll);
     }
   }, { passive: true });
   ta.addEventListener("touchmove", (e)=>{
+    if(Date.now() - lastTwistAt < 700) return; // ツイスト回転の直後はピンチ扱いしない
     if(e.touches.length === 2 && pinchDist > 0){
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       if(Math.abs(d - pinchDist) > 24){
@@ -1432,6 +1521,44 @@ $("memoText").addEventListener("scroll", memoSyncScroll);
   div.addEventListener("pointerup", end);
   div.addEventListener("pointercancel", end);
 })();
+/* 2本指ツイストで画面を90度回転する（メモ画面・キーボード画面。この端末だけの見た目） */
+let lastTwistAt = 0;
+function applyOverlayRot(el, deg){
+  deg = ((deg % 360) + 360) % 360;
+  el.style.transform = ""; el.style.width = ""; el.style.height = ""; el.style.left = ""; el.style.top = "";
+  if(deg === 180){ el.style.transform = "rotate(180deg)"; }
+  else if(deg !== 0){
+    el.style.width = "100vh"; el.style.height = "100vw";
+    el.style.left = "50%"; el.style.top = "50%";
+    el.style.transform = "translate(-50%,-50%) rotate(" + deg + "deg)";
+  }
+  return deg;
+}
+function attachTwist(el){
+  let baseAngle = null, acc = 0, rot = 0;
+  const angle = (t)=> Math.atan2(t[1].clientY - t[0].clientY, t[1].clientX - t[0].clientX);
+  el.addEventListener("touchstart", (e)=>{
+    if(e.touches.length === 2){ baseAngle = angle(e.touches); acc = 0; }
+  }, { passive: true });
+  el.addEventListener("touchmove", (e)=>{
+    if(e.touches.length === 2 && baseAngle !== null){
+      const a = angle(e.touches);
+      let d = a - baseAngle;
+      while(d > Math.PI) d -= 2 * Math.PI;
+      while(d < -Math.PI) d += 2 * Math.PI;
+      acc += d; baseAngle = a;
+      if(Math.abs(acc) > 0.85){
+        rot = applyOverlayRot(el, rot + (acc > 0 ? 90 : -90));
+        acc = 0;
+        lastTwistAt = Date.now();
+      }
+    }
+  }, { passive: true });
+  el.addEventListener("touchend", (e)=>{ if(e.touches.length < 2) baseAngle = null; });
+  el.addEventListener("touchcancel", ()=>{ baseAngle = null; });
+}
+attachTwist($("memoOverlay"));
+attachTwist($("kbdOverlay"));
 /* 全画面キーボード（この画面独自のキー配列。OSキーボードは使わない） */
 let kbdMode = "os"; // os | board（50音モードは廃止し、OS標準キーボードに置き換えた。独自キーボードはABC＋123統合）
 let kbdShiftMode = 0; // 0=オフ / 1=次の1文字だけ大文字 / 2=CAPS（Shiftのダブルタップで切替）
@@ -1933,8 +2060,30 @@ function nextFireOf(alarm, fromMs){
   return null;
 }
 
+/* 鳴動前の自動準備：鳴動が近づいたら時刻同期と曲の読み込みを済ませ、全端末が同時に鳴れるようにする */
+let ringPrepKey = "", ringPrepStage = 0;
+function ringPrepCheck(now){
+  let next = null, key = "";
+  for(const a of alarms){ if(!a.enabled) continue; const t = nextFireOf(a, now); if(t && (!next || t < next)){ next = t; key = "a:" + a.id + "@" + t; } }
+  for(const t of timers){ if(t.endsAtMs && t.endsAtMs > now && (!next || t.endsAtMs < next)){ next = t.endsAtMs; key = "t:" + t.id + "@" + t.endsAtMs; } }
+  if(state && state.snoozeUntil && state.snoozeUntil > now && (!next || state.snoozeUntil < next)){ next = state.snoozeUntil; key = "s@" + state.snoozeUntil; }
+  if(!next){ ringPrepKey = ""; ringPrepStage = 0; return; }
+  if(key !== ringPrepKey){ ringPrepKey = key; ringPrepStage = 0; }
+  const until = next - now;
+  if(until <= 150000 && ringPrepStage < 1){
+    ringPrepStage = 1;
+    calibrate();
+    if(trackName) downloadTrack(trackName);
+    ulog("読込", "鳴動前の準備をしました（時刻同期・曲の読み込み）");
+  }
+  if(until <= 25000 && ringPrepStage < 2){
+    ringPrepStage = 2;
+    calibrate(); // 鳴動直前にもう一度そろえる
+  }
+}
 function schedulerTick(){
   const now = nowSrv();
+  ringPrepCheck(now);
   $("clock").textContent = fmtClock(now);
   $("dateline").textContent = fmtDate(now);
   // 次のアラーム表示
@@ -2250,9 +2399,10 @@ function renderTimers(){
     const row = document.createElement("div"); row.className = "alarm";
     const tm = document.createElement("div"); tm.className = "time"; tm.id = "timerRemain-" + t.id;
     tm.style.fontSize = "24px";
-    const standby = !t.endsAtMs; // endsAtMs=0 は「開始待ち」（保存しても始まらず、開始ボタンで始まる）
-    // 行の表記は時:分:秒：開始待ちは「H:MM:SS 開始 編集 削除」、実行中は「H:MM:SS 停止 編集 削除」
-    tm.textContent = standby ? fmtHMS(t.durationMs) : fmtHMS(t.endsAtMs - now);
+    const paused = !t.endsAtMs && (t.pausedMs || 0) > 0; // 一時停止中（残り時間を保持）
+    const standby = !t.endsAtMs && !paused; // endsAtMs=0 は「開始待ち」（保存しても始まらず、開始ボタンで始まる）
+    // 行の表記は時:分:秒：開始待ちは「H:MM:SS 開始 編集 削除」、実行中は「H:MM:SS 一時停止 編集 削除」、一時停止中は「H:MM:SS 再開 編集 削除」
+    tm.textContent = standby ? fmtHMS(t.durationMs) : (paused ? fmtHMS(t.pausedMs) : fmtHMS(t.endsAtMs - now));
     const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = tx("編集");
     edit.addEventListener("click", ()=> openTimerModal(t));
     const del = document.createElement("button"); del.className = "iconbtn"; del.textContent = tx("削除");
@@ -2263,16 +2413,23 @@ function renderTimers(){
       const start = document.createElement("button"); start.className = "iconbtn"; start.textContent = tx("開始");
       start.addEventListener("click", async ()=>{
         const { fsM, db } = fb;
-        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: nowSrv() + (t.durationMs || 0), startedBy: deviceName || "端末" });
+        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: nowSrv() + (t.durationMs || 0), pausedMs: 0, startedBy: deviceName || "端末" });
       });
       row.append(start);
-    } else {
-      const stop = document.createElement("button"); stop.className = "iconbtn"; stop.textContent = tx("停止");
-      stop.addEventListener("click", async ()=>{
+    } else if(paused){
+      const resume = document.createElement("button"); resume.className = "iconbtn"; resume.textContent = tx("再開");
+      resume.addEventListener("click", async ()=>{
         const { fsM, db } = fb;
-        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: 0 });
+        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: nowSrv() + (t.pausedMs || 0), pausedMs: 0, startedBy: deviceName || "端末" });
       });
-      row.append(stop);
+      row.append(resume);
+    } else {
+      const pause = document.createElement("button"); pause.className = "iconbtn"; pause.textContent = tx("一時停止");
+      pause.addEventListener("click", async ()=>{
+        const { fsM, db } = fb;
+        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: 0, pausedMs: Math.max(0, (t.endsAtMs || 0) - nowSrv()) });
+      });
+      row.append(pause);
     }
     row.append(edit, del);
     el.appendChild(row);
@@ -2349,7 +2506,7 @@ $("timerSaveBtn").addEventListener("click", async ()=>{
   const { fsM, db } = fb; const r = refs();
   if(editingTimerId){
     // 保存してもすぐには始めず「開始待ち」にする（開始ボタンでスタートする。稼働中・終了後どちらでも編集できる）
-    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { label, hours:h, minutes:m, durationMs: total, endsAtMs: 0 });
+    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { label, hours:h, minutes:m, durationMs: total, endsAtMs: 0, pausedMs: 0 });
   } else {
     await fsM.addDoc(r.timersCol, { label, hours:h, minutes:m, durationMs: total, endsAtMs: 0, createdBy: deviceName||"端末", createdAt: fsM.serverTimestamp() });
   }
@@ -2646,14 +2803,19 @@ async function ensureHoloEngine(){
       g.setIndex(idx);
       return g;
     };
+    const cornerGeo = new THREE.SphereGeometry(0.045, 12, 10);
+    const cornerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const mkCam = (color)=>{
       const g = new THREE.Group();
       const dot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), new THREE.MeshBasicMaterial({ color }));
       dot.position.y = 0.03; g.add(dot);
       const fan = new THREE.Mesh(fanGeo(0.3), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
       g.add(fan);
+      // 視野（ frustum ）の手前・先端の8頂点を白い点で強調する（頭上表示でスワイプすると画角が変わる）
+      const corners = [];
+      for(let i = 0; i < 8; i++){ const m = new THREE.Mesh(cornerGeo, cornerMat); g.add(m); corners.push(m); }
       group.add(g);
-      return { g, dot, fan };
+      return { g, dot, fan, corners };
     };
     const front = mkCam(0x4da3ff), back = mkCam(0xff5d7a), right = mkCam(0xffc44d), left = mkCam(0x52e0a4);
     const pts = [];
@@ -2680,7 +2842,8 @@ function holoApplyCamera(){
   h.renderer.setSize(w, ht, false);
   h.camera.aspect = w / ht;
   const anchorY = viewPan * h.height; // 視点の高さ（足元0 … 頭1。上下スワイプで移動）
-  const vfov = 32 * Math.PI / 180;
+  const vfov = viewFov * Math.PI / 180;
+  h.camera.fov = viewFov;
   // 中心（足または頭）から上下にキャラ全長ぶん見える距離
   let dist = (h.height * 1.08) / Math.tan(vfov / 2);
   // 縦長画面では横幅も確保する
@@ -2701,7 +2864,18 @@ function holoApplyCamera(){
         cm.half = half;
         for(const c of [cm.front, cm.back, cm.right, cm.left]){ c.fan.geometry.dispose(); c.fan.geometry = cm.fanGeo(half); }
       }
-      const place = (c, x, z, rotY)=>{ c.g.position.set(x, 0, z); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc); };
+      const tanH = Math.tan(half), tanV = Math.tan(vfov / 2);
+      const place = (c, x, z, rotY)=>{
+        c.g.position.set(x, 0, z); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
+        const dN = r * 0.12; // 手前側の面はカメラ近くに置く
+        c.corners.forEach((m, i)=>{
+          const d = i < 4 ? dN : r;
+          const sx = (i % 2 === 0) ? -1 : 1;
+          const sy = (i % 4 < 2) ? -1 : 1;
+          m.position.set(sx * tanH * d, sy * tanV * d, -d);
+          m.scale.setScalar(sc * 0.9);
+        });
+      };
       place(cm.front, 0, r, 0);
       place(cm.back, 0, -r, Math.PI);
       place(cm.right, r, 0, Math.PI / 2);
@@ -2963,6 +3137,7 @@ function handleHoloState(){
       if(typeof s.view.pan === "number") viewPan = Math.min(1, Math.max(0, s.view.pan));
       viewOffX = typeof s.view.offX === "number" ? s.view.offX : 0;
       viewOffZ = typeof s.view.offZ === "number" ? s.view.offZ : 0;
+      if(typeof s.view.fov === "number") viewFov = Math.min(100, Math.max(20, s.view.fov));
       holoApplyTransform();
     }
     if(!holoShowing){ holoEnter(); return; }
@@ -2990,13 +3165,13 @@ function holoScheduleViewWrite(){
     if(!fb || !user) return;
     try{
       const { fsM } = fb; const r = refs();
-      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, zoom: viewZoom, pan: viewPan, offX: viewOffX, offZ: viewOffZ }, viewBy: deviceId }, { merge:true });
+      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, zoom: viewZoom, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: viewFov }, viewBy: deviceId }, { merge:true });
     }catch(_){}
   }, 180);
 }
 /* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
 function holoResetView(){
-  viewRotY = 0; viewZoom = 1;
+  viewRotY = 0; viewZoom = 1; viewFov = 32;
   viewPan = holoAnchor === "head" ? 1 : 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
@@ -3008,8 +3183,32 @@ function holoAttachGestures(el){
   let lastCx = 0, lastCy = 0; // 2本指の重心（前回位置）
   let downAt = 0, downX = 0, downY = 0;
   let tapTimer = 0, lastTapAt = 0;
+  // 頭上表示専用：頂点スワイプ＝画角変更、カメラインジスワイプ＝全カメラ一斉ドリー
+  let gMode = null, gStartX = 0, gStartY = 0, gStartFov = 32, gStartZoom = 1;
+  function holoHitTop(ex, ey){
+    if(!H || !H.camMarkers || holoPosition !== "top") return null;
+    const rect = el.getBoundingClientRect();
+    const v = new H.THREE.Vector3();
+    const toScreen = (obj)=>{
+      obj.getWorldPosition(v); v.project(H.camera);
+      return { x: (v.x * 0.5 + 0.5) * rect.width + rect.left, y: (-v.y * 0.5 + 0.5) * rect.height + rect.top };
+    };
+    let best = null, bestD = 48;
+    for(const c of [H.camMarkers.front, H.camMarkers.back, H.camMarkers.right, H.camMarkers.left]){
+      for(const m of c.corners){ const p = toScreen(m); const d = Math.hypot(p.x - ex, p.y - ey); if(d < bestD){ bestD = d; best = "fov"; } }
+    }
+    if(best) return best;
+    for(const c of [H.camMarkers.front, H.camMarkers.back, H.camMarkers.right, H.camMarkers.left]){
+      const p = toScreen(c.dot); const d = Math.hypot(p.x - ex, p.y - ey); if(d < bestD){ bestD = d; best = "dolly"; }
+    }
+    return best;
+  }
   el.addEventListener("pointerdown", (e)=>{
-    if(pointers.size === 0){ downAt = Date.now(); downX = e.clientX; downY = e.clientY; }
+    if(pointers.size === 0){
+      downAt = Date.now(); downX = e.clientX; downY = e.clientY;
+      gMode = holoHitTop(e.clientX, e.clientY);
+      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartZoom = viewZoom;
+    }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 2){
       const pts = [...pointers.values()];
@@ -3026,6 +3225,18 @@ function holoAttachGestures(el){
     if(pointers.size === 1){
       // ドラッグし始めたら、保留中のタップ（次モーション）は取り消す
       if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
+      if(gMode === "fov"){
+        // 視野の頂点を左右にスワイプ：全カメラの画角を一斉に変える（右で広く、左で狭く）
+        viewFov = Math.min(100, Math.max(20, gStartFov + (e.clientX - gStartX) * 0.12));
+        viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+        return;
+      }
+      if(gMode === "dolly"){
+        // カメラ印を上下にスワイプ：五方向のカメラが原点に向かって一斉に接近・離散する（上が接近）
+        viewZoom = Math.min(3, Math.max(0.4, gStartZoom * Math.exp(-(e.clientY - gStartY) * 0.005)));
+        viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+        return;
+      }
       if(holoPosition === "top" && H && H.height > 0){
         // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
         const pxH = el.clientHeight || window.innerHeight;
@@ -3070,7 +3281,7 @@ function holoAttachGestures(el){
   });
   const end = (e)=>{
     // タップ（短く・ほぼ動かさず・1本指）：1回＝次のモーション、素早く2回（ダブルタップ）＝カメラ初期化
-    if(pointers.size === 1 && pointers.has(e.pointerId)
+    if(!gMode && pointers.size === 1 && pointers.has(e.pointerId)
       && Date.now() - downAt < 300 && Math.hypot(e.clientX - downX, e.clientY - downY) < 12){
       const now = Date.now();
       if(now - lastTapAt < 350){
@@ -3085,7 +3296,7 @@ function holoAttachGestures(el){
     }
     pointers.delete(e.pointerId);
     if(pointers.size < 2){ lastDist = 0; }
-    if(pointers.size === 0){ holoDragging = false; if(viewDirty) holoScheduleViewWrite(); }
+    if(pointers.size === 0){ holoDragging = false; gMode = null; if(viewDirty) holoScheduleViewWrite(); }
   };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
@@ -3175,7 +3386,7 @@ $("holoBtn").addEventListener("click", async ()=>{
   if(!vrmaEntries.length) await loadVrmaList();
   const first = vrmaEntries.length ? vrmaEntries[Math.floor(Math.random() * vrmaEntries.length)].file : "";
   const model = holoModel || (vrmEntries.some(e=>e.file === "AliciaSolid.vrm") ? "AliciaSolid.vrm" : (vrmEntries[0] ? vrmEntries[0].file : "AliciaSolid.vrm"));
-  viewRotY = 0; viewZoom = 1; viewOffX = 0; viewOffZ = 0;
+  viewRotY = 0; viewZoom = 1; viewFov = 32; viewOffX = 0; viewOffZ = 0;
   viewPan = holoAnchor === "head" ? 1 : 0; // 視点は頭足配置の中心から始める
   await fsM.setDoc(r.holoStateDoc, {
     active: true,
@@ -3183,7 +3394,7 @@ $("holoBtn").addEventListener("click", async ()=>{
     anchor: holoAnchor,
     motion: first ? { name: first, startedAtMs: nowSrv(), seq: 1 } : null,
     prep: null,
-    view: { rotY: 0, zoom: 1, pan: viewPan, offX: 0, offZ: 0 },
+    view: { rotY: 0, zoom: 1, pan: viewPan, offX: 0, offZ: 0, fov: 32 },
     viewBy: deviceId,
     startedBy: deviceName || "端末",
     updatedAt: fsM.serverTimestamp()
