@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>同期アラーム</title>
 <meta name="description" content="複数端末で時刻が同期して一斉に鳴り、1台で止めると全部止まる起床アラーム（Firebase版）">
 <link rel="manifest" href="manifest.json">
@@ -25,6 +25,9 @@
   html[data-theme="light"] .dot{background:#a6b0cc}
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{touch-action:pan-y}
+  #memoOverlay,#kbdOverlay,#holoOverlay{touch-action:none}
+  #kbdLine,#kbdOsInput{touch-action:none}
   html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
     font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;}
   body{max-width:640px;margin:0 auto;padding:16px 14px 48px;}
@@ -148,7 +151,9 @@
   #holoCanvasWrap canvas{display:block;width:100%;height:100%;touch-action:none}
   #holoCloseBtn{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;width:46px;height:46px;padding:0;border-radius:50%;font-size:19px;background:rgba(20,24,40,.55);color:#fff;border:1px solid rgba(255,255,255,.35);z-index:2}
   #holoStatus{position:absolute;left:0;right:0;bottom:calc(52px + env(safe-area-inset-bottom));text-align:center;color:#aab4cc;font-size:12.5px;z-index:2;pointer-events:none;padding:0 16px}
-  #holoFovBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:3;display:flex;align-items:center;gap:10px;background:rgba(16,22,44,.78);border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:#aab4cc;font-size:12.5px}
+  #holoFovBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:3;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid var(--line);border-radius:18px;padding:8px 14px;color:#aab4cc;font-size:12.5px}
+  #holoFovBar .fov-row{display:flex;align-items:center;gap:10px}
+  #holoFovBar .fov-row>span:first-child{width:3.4em;flex:none}
   #holoFovBar input[type=range]{width:min(46vw,300px);accent-color:var(--accent)}
   #holoFovVal{min-width:34px;text-align:right;color:var(--text)}
   /* モーダル共通 */
@@ -372,7 +377,7 @@
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
     <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
-    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。頭上表示では、カメラの印を上下にスワイプすると五方向のカメラが原点に向かって一斉に接近・離散し、ピンチすると頭上カメラ自体がズームします。全カメラの画角は、表示画面下部のスライダーで一斉に変更できます。表示中の ✕ で全端末いっせいに終了します。</p>
+    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。頭上表示では、カメラの印を上下にスワイプすると五方向のカメラが原点に向かって一斉に接近・離散し、ピンチすると頭上カメラ自体がズームします。全カメラの画角とキャラクターのサイズは、表示画面下部のスライダーで別々に変更できます。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
 </div>
@@ -473,9 +478,16 @@
   <div id="holoCanvasWrap"></div>
   <button id="holoCloseBtn" aria-label="キャラクター表示を終了（全端末）">✕</button>
   <div id="holoFovBar">
-    <span>画角</span>
-    <input type="range" id="holoFovSlider" min="20" max="100" step="1" value="32">
-    <span id="holoFovVal">32°</span>
+    <div class="fov-row">
+      <span>画角</span>
+      <input type="range" id="holoFovSlider" min="20" max="100" step="1" value="32">
+      <span id="holoFovVal">32°</span>
+    </div>
+    <div class="fov-row">
+      <span>サイズ</span>
+      <input type="range" id="holoSizeSlider" min="0.4" max="3" step="0.05" value="1">
+      <span id="holoSizeVal">×1</span>
+    </div>
   </div>
   <div id="holoStatus"></div>
 </div>
@@ -907,6 +919,10 @@ function stopVibration(){
 }
 function stopSound(){ stopSoundOnly(); stopVibration(); }
 
+// iOS Safari のピンチ操作によるページ拡大を抑止する（viewport の user-scalable=no が効かない環境向け）
+document.addEventListener("gesturestart", (e)=>{ e.preventDefault(); });
+document.addEventListener("gesturechange", (e)=>{ e.preventDefault(); });
+
 /* ---------- ログ（この端末の転送・読み込み・エラー記録、最新200件） ---------- */
 let ulogEntries = [];
 try{ ulogEntries = JSON.parse(localStorage.getItem(LS.log) || "[]"); }catch(_){ ulogEntries = []; }
@@ -916,9 +932,17 @@ function ulog(cat, msg){
   try{ localStorage.setItem(LS.log, JSON.stringify(ulogEntries)); }catch(_){}
   if($("logOverlay").classList.contains("show")) renderLog();
 }
+let logRenderedSig = "";
 function renderLog(){
   const el = $("logList");
   if(!el) return;
+  // ユーザーが範囲選択している間は再描画しない（再描画すると選択が消えてしまうため）
+  const sel = window.getSelection ? window.getSelection() : null;
+  if(sel && !sel.isCollapsed && sel.anchorNode && el.contains(sel.anchorNode)) return;
+  // 内容が変わっていないときも再描画しない（1秒ごとの自動更新で選択が消えるのを防ぐ）
+  const sig = ulogEntries.length + ":" + (ulogEntries.length ? ulogEntries[ulogEntries.length - 1].at : 0);
+  if(sig === logRenderedSig) return;
+  logRenderedSig = sig;
   if(!ulogEntries.length){ el.innerHTML = '<p class="sub">まだ記録はありません。</p>'; return; }
   el.innerHTML = "";
   const rows = ulogEntries.slice(-200).reverse();
@@ -2949,7 +2973,10 @@ function holoApplyCamera(){
   holoSyncFovSlider();
   if(holoPosition === "top"){
     // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにし、頭上専用ズームで割る
-    const distT = Math.max(dist * 1.15 / Math.tan(vfov / 2), dist * 1.15 / Math.tan(hfov / 2)) / (viewTopZoom || 1);
+    // 頭上カメラの距離は現在の画角に連動させない（基準画角32°で固定）。画角を変えてもキャラの大きさが変わらないようにするため。
+    const refV = 32 * Math.PI / 180;
+    const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
+    const distT = Math.max(dist * 1.15 / Math.tan(refV / 2), dist * 1.15 / Math.tan(refH / 2)) / (viewTopZoom || 1);
     h.visH = 2 * distT * Math.tan(vfov / 2);
     h.camera.up.set(0, 0, -1);
     h.camera.position.set(viewOffX, distT, viewOffZ + distT * 0.001);
@@ -3236,11 +3263,16 @@ function holoScheduleViewWrite(){
 /* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
 /* 画角スライダー（表示画面下部）：全カメラの画角を一斉に変える（同期される） */
 let holoFovSliding = false;
+let holoSizeSliding = false;
 function holoSyncFovSlider(){
   const sl = $("holoFovSlider");
   if(sl && !holoFovSliding) sl.value = String(Math.round(viewFov));
   const v = $("holoFovVal");
   if(v) v.textContent = Math.round(viewFov) + "°";
+  const ss = $("holoSizeSlider");
+  if(ss && !holoSizeSliding) ss.value = String(viewTopZoom || 1);
+  const sv = $("holoSizeVal");
+  if(sv) sv.textContent = "×" + parseFloat((viewTopZoom || 1).toFixed(2));
 }
 $("holoFovSlider").addEventListener("input", (e)=>{
   viewFov = Math.min(100, Math.max(20, Number(e.target.value) || 32));
@@ -3249,6 +3281,13 @@ $("holoFovSlider").addEventListener("input", (e)=>{
 });
 $("holoFovSlider").addEventListener("pointerdown", ()=>{ holoFovSliding = true; });
 window.addEventListener("pointerup", ()=>{ holoFovSliding = false; });
+$("holoSizeSlider").addEventListener("input", (e)=>{
+  viewTopZoom = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
+  viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  holoSyncFovSlider();
+});
+$("holoSizeSlider").addEventListener("pointerdown", ()=>{ holoSizeSliding = true; });
+window.addEventListener("pointerup", ()=>{ holoSizeSliding = false; });
 function holoResetView(){
   viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopZoom = 1;
   viewPan = holoAnchor === "head" ? 1 : 0;
