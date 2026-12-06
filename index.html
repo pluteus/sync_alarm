@@ -377,7 +377,7 @@
     <input type="file" id="vrmFileInput" accept=".vrm" class="hidden">
     <p class="sub" id="p2pVrmStatus"></p>
     <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
-    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。頭上表示では、カメラの印を上下にスワイプすると五方向のカメラが原点に向かって一斉に接近・離散し、ピンチすると頭上カメラ自体がズームします。全カメラの画角とキャラクターのサイズは、表示画面下部のスライダーで別々に変更できます。表示中の ✕ で全端末いっせいに終了します。</p>
+    <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。頭上表示では、カメラの印を上下にスワイプすると五方向のカメラが原点に向かって一斉に接近・離散し、ピンチすると頭上カメラ自体がズームします。側面カメラの画角とキャラクターのサイズは、表示画面下部のスライダーで別々に変更できます。頭上カメラの画角は、頭上表示でのピンチで変更できます。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
   </div>
 </div>
@@ -652,7 +652,8 @@ let holoHeartbeatTimer = 0;
 let holoCommitBusy = false;
 let viewRotY = 0, viewZoom = 1, viewDirty = false, viewWriteTimer = null;
 let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される。表示画面下部のスライダーで変更）
-let viewTopZoom = 1; // 頭上カメラ専用のズーム（同期される。頭上表示でのピンチで変更）
+let viewTopFov = 32; // 頭上カメラ専用の画角（度、同期される。頭上表示でのピンチで変更。側面カメラの画角スライダーとは別）
+let viewScale = 1; // キャラクターの大きさ（モデルの拡大率、同期される。表示画面下部のサイズスライダーで変更）
 let viewOffX = 0, viewOffZ = 0; // 全カメラ共通の移動量（頭上から見た平面上のオフセット。正面端末の2本指スワイプで操作）
 let viewPan = holoAnchor === "head" ? 1 : 0; // カメラ視点の上下位置（0=足元 … 1=頭。頭足配置で初期位置が決まる）
 
@@ -739,7 +740,10 @@ function openTimerModal(timer){
     editingTimerId = timer.id;
     $("timerModalTitle").textContent = tx("タイマーを編集");
     $("timerSaveBtn").textContent = tx("保存する");
-    const total = Number(timer.durationMs) || ((Number(timer.hours)||0)*3600000 + (Number(timer.minutes)||0)*60000);
+    let total = Number(timer.durationMs) || ((Number(timer.hours)||0)*3600000 + (Number(timer.minutes)||0)*60000);
+    // 開始中・一時停止中のタイマーを編集するときは、現在の残り時間をデフォルトにする（分単位に切り上げ）
+    if(Number(timer.endsAtMs) > nowSrv()) total = Math.ceil((Number(timer.endsAtMs) - nowSrv()) / 60000) * 60000;
+    else if(Number(timer.pausedMs) > 0) total = Math.ceil(Number(timer.pausedMs) / 60000) * 60000;
     $("timerHours").value = String(Math.floor(total/3600000));
     $("timerMinutes").value = String(Math.floor(total%3600000/60000));
     $("timerLabel").value = timer.label || "";
@@ -1464,6 +1468,31 @@ $("memoText").addEventListener("input", (e)=>{
   memoSetLocal(e.target.value, e.target.selectionStart || 0);
 });
 $("memoText").addEventListener("scroll", memoSyncScroll);
+// ツイスト回転中はブラウザ標準のタッチスクロールの向きが画面と合わないため、回転角に合わせて手動でスクロールする
+(function(){
+  const body = $("memoBody"), ta = $("memoText"), ovl = $("memoOverlay");
+  let lx = 0, ly = 0, tracking = false;
+  body.addEventListener("touchstart", (e)=>{
+    if((ovl._rotDeg || 0) !== 0 && e.touches.length === 1){ tracking = true; lx = e.touches[0].clientX; ly = e.touches[0].clientY; }
+    else tracking = false;
+  }, { passive: true });
+  body.addEventListener("touchmove", (e)=>{
+    if(!tracking) return;
+    const rot = ovl._rotDeg || 0;
+    if(rot === 0){ tracking = false; return; }
+    const dx = e.touches[0].clientX - lx, dy = e.touches[0].clientY - ly;
+    lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+    let ex = dx, ey = dy;
+    if(rot === 90){ ex = dy; ey = -dx; }
+    else if(rot === 270){ ex = -dy; ey = dx; }
+    else if(rot === 180){ ex = -dx; ey = -dy; }
+    ta.scrollLeft -= ex; ta.scrollTop -= ey;
+    memoSyncScroll();
+    e.preventDefault();
+  }, { passive: false });
+  body.addEventListener("touchend", ()=>{ tracking = false; });
+  body.addEventListener("touchcancel", ()=>{ tracking = false; });
+})();
 ["click", "keyup", "touchend"].forEach((ev)=>{
   $("memoText").addEventListener(ev, ()=>{ memoSetCaret($("memoText").selectionStart || 0); });
 });
@@ -1583,6 +1612,7 @@ let lastTwistAt = 0;
 function applyOverlayRot(el, deg){
   deg = ((deg % 360) + 360) % 360;
   el.style.transform = ""; el.style.width = ""; el.style.height = ""; el.style.left = ""; el.style.top = "";
+  el._rotDeg = deg;
   if(deg === 180){ el.style.transform = "rotate(180deg)"; }
   else if(deg !== 0){
     el.style.width = "100vh"; el.style.height = "100vw";
@@ -2449,15 +2479,18 @@ function renderAlarms(){
     const lab = document.createElement("div"); lab.className="label"; lab.textContent = a.label || tx("（ラベルなし）");
     const dys = document.createElement("div"); dys.className="days"; dys.textContent = daysText;
     meta.append(lab, dys);
-    // 行の表記は「時:分 ラベル 開始 編集」（有効中は開始ボタンが「停止」になる。削除は編集画面の中）
-    const tog = document.createElement("button"); tog.className="iconbtn"; tog.textContent = a.enabled ? tx("停止") : tx("開始");
-    tog.addEventListener("click", async ()=>{ const { fsM, db } = fb;
-      if(a.enabled){ await fsM.updateDoc(fsM.doc(db,"users",user.uid,"alarms",a.id), { enabled:false }); }
+    // 行の表記は「時:分 ラベル オンオフスイッチ 編集」（削除は編集画面の中）
+    const sw = document.createElement("label"); sw.className = "switch";
+    const inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = !!a.enabled;
+    const sld = document.createElement("span"); sld.className = "slider";
+    sw.append(inp, sld);
+    inp.addEventListener("change", async ()=>{ const { fsM, db } = fb;
+      if(!inp.checked){ await fsM.updateDoc(fsM.doc(db,"users",user.uid,"alarms",a.id), { enabled:false }); }
       else { const upd = { enabled: true }; upd.finishedAt = fsM.deleteField(); // 再び有効にしたら「終了」印を外す
         await fsM.updateDoc(fsM.doc(db,"users",user.uid,"alarms",a.id), upd); } });
     const edit = document.createElement("button"); edit.className="iconbtn"; edit.textContent = tx("編集");
     edit.addEventListener("click", ()=> openAlarmModal(a));
-    row.append(t, meta, tog, edit);
+    row.append(t, meta, sw, edit);
     el.appendChild(row);
   }
 }
@@ -2973,11 +3006,13 @@ function holoApplyCamera(){
   holoSyncFovSlider();
   if(holoPosition === "top"){
     // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにし、頭上専用ズームで割る
-    // 頭上カメラの距離は現在の画角に連動させない（基準画角32°で固定）。画角を変えてもキャラの大きさが変わらないようにするため。
+    // 頭上カメラの距離は基準画角32°で固定し、画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
     const refV = 32 * Math.PI / 180;
     const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
-    const distT = Math.max(dist * 1.15 / Math.tan(refV / 2), dist * 1.15 / Math.tan(refH / 2)) / (viewTopZoom || 1);
-    h.visH = 2 * distT * Math.tan(vfov / 2);
+    const distT = Math.max(dist * 1.15 / Math.tan(refV / 2), dist * 1.15 / Math.tan(refH / 2));
+    const topVfov = viewTopFov * Math.PI / 180;
+    h.camera.fov = viewTopFov;
+    h.visH = 2 * distT * Math.tan(topVfov / 2);
     h.camera.up.set(0, 0, -1);
     h.camera.position.set(viewOffX, distT, viewOffZ + distT * 0.001);
     h.camera.lookAt(viewOffX, 0, viewOffZ);
@@ -2991,7 +3026,9 @@ function holoApplyCamera(){
   h.camera.updateProjectionMatrix();
 }
 function holoApplyTransform(){
-  if(H && H.vrm) H.vrm.scene.rotation.y = viewRotY;
+  // 回転と拡大は、キャラクターの中心を軸にしたピボット経由で適用する（モデルの原点が中心からずれていても回転がぶれない）
+  if(H && H.pivot){ H.pivot.rotation.y = viewRotY; H.pivot.scale.setScalar(viewScale || 1); }
+  else if(H && H.vrm) H.vrm.scene.rotation.y = viewRotY;
   holoApplyCamera();
 }
 async function holoLoadModel(name){
@@ -3016,11 +3053,17 @@ async function holoLoadModel(name){
   if(seq !== holoLoadSeq) return; // 途中で別のモデルに切り替わった
   const vrm = gltf.userData.vrm;
   if(!vrm) throw new Error("VRMとして読み込めませんでした");
-  if(h.vrm){ h.scene.remove(h.vrm.scene); try{ h.vrmM.VRMUtils.deepDispose(h.vrm.scene); }catch(_){} }
+  if(h.vrm){ h.scene.remove(h.pivot || h.vrm.scene); try{ h.vrmM.VRMUtils.deepDispose(h.vrm.scene); }catch(_){} h.pivot = null; }
   h.vrm = vrm; h.modelName = name; h.motionName = ""; h.action = null;
-  h.scene.add(vrm.scene);
   const box = new h.THREE.Box3().setFromObject(vrm.scene);
   h.height = Math.max(0.5, box.max.y - box.min.y);
+  // キャラクターの中心（バウンディングボックスの中心）が原点に来るようずらし、ピボット配下に置く
+  const pivot = new h.THREE.Group();
+  vrm.scene.position.x -= (box.min.x + box.max.x) / 2;
+  vrm.scene.position.z -= (box.min.z + box.max.z) / 2;
+  pivot.add(vrm.scene);
+  h.scene.add(pivot);
+  h.pivot = pivot;
   h.mixer = new h.THREE.AnimationMixer(vrm.scene);
   holoApplyTransform();
   if(holoState && holoState.motion) await holoPlayMotion(holoState.motion, true);
@@ -3228,7 +3271,8 @@ function handleHoloState(){
       viewOffX = typeof s.view.offX === "number" ? s.view.offX : 0;
       viewOffZ = typeof s.view.offZ === "number" ? s.view.offZ : 0;
       if(typeof s.view.fov === "number") viewFov = Math.min(100, Math.max(20, s.view.fov));
-      if(typeof s.view.topZoom === "number") viewTopZoom = Math.min(3, Math.max(0.4, s.view.topZoom));
+      if(typeof s.view.topFov === "number") viewTopFov = Math.min(90, Math.max(15, s.view.topFov));
+      if(typeof s.view.scale === "number") viewScale = Math.min(3, Math.max(0.4, s.view.scale));
       holoApplyTransform();
     }
     if(!holoShowing){ holoEnter(); return; }
@@ -3256,7 +3300,7 @@ function holoScheduleViewWrite(){
     if(!fb || !user) return;
     try{
       const { fsM } = fb; const r = refs();
-      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, zoom: viewZoom, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: viewFov, topZoom: viewTopZoom }, viewBy: deviceId }, { merge:true });
+      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, zoom: viewZoom, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: viewFov, topFov: viewTopFov, scale: viewScale }, viewBy: deviceId }, { merge:true });
     }catch(_){}
   }, 180);
 }
@@ -3270,9 +3314,9 @@ function holoSyncFovSlider(){
   const v = $("holoFovVal");
   if(v) v.textContent = Math.round(viewFov) + "°";
   const ss = $("holoSizeSlider");
-  if(ss && !holoSizeSliding) ss.value = String(viewTopZoom || 1);
+  if(ss && !holoSizeSliding) ss.value = String(viewScale || 1);
   const sv = $("holoSizeVal");
-  if(sv) sv.textContent = "×" + parseFloat((viewTopZoom || 1).toFixed(2));
+  if(sv) sv.textContent = "×" + parseFloat((viewScale || 1).toFixed(2));
 }
 $("holoFovSlider").addEventListener("input", (e)=>{
   viewFov = Math.min(100, Math.max(20, Number(e.target.value) || 32));
@@ -3282,14 +3326,14 @@ $("holoFovSlider").addEventListener("input", (e)=>{
 $("holoFovSlider").addEventListener("pointerdown", ()=>{ holoFovSliding = true; });
 window.addEventListener("pointerup", ()=>{ holoFovSliding = false; });
 $("holoSizeSlider").addEventListener("input", (e)=>{
-  viewTopZoom = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
+  viewScale = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
   holoSyncFovSlider();
 });
 $("holoSizeSlider").addEventListener("pointerdown", ()=>{ holoSizeSliding = true; });
 window.addEventListener("pointerup", ()=>{ holoSizeSliding = false; });
 function holoResetView(){
-  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopZoom = 1;
+  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopFov = 32; viewScale = 1;
   viewPan = holoAnchor === "head" ? 1 : 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
@@ -3373,7 +3417,7 @@ function holoAttachGestures(el){
         if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
           // ピンチが主：側面表示はキャラの拡大縮小、頭上表示は頭上カメラ自体のズーム
           if(holoPosition === "top"){
-            viewTopZoom = Math.min(3, Math.max(0.4, viewTopZoom * (d / lastDist)));
+            viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
             viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
           }
@@ -3498,7 +3542,7 @@ $("holoBtn").addEventListener("click", async ()=>{
   if(!vrmaEntries.length) await loadVrmaList();
   const first = vrmaEntries.length ? vrmaEntries[Math.floor(Math.random() * vrmaEntries.length)].file : "";
   const model = holoModel || (vrmEntries.some(e=>e.file === "AliciaSolid.vrm") ? "AliciaSolid.vrm" : (vrmEntries[0] ? vrmEntries[0].file : "AliciaSolid.vrm"));
-  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopZoom = 1; viewOffX = 0; viewOffZ = 0;
+  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopFov = 32; viewScale = 1; viewOffX = 0; viewOffZ = 0;
   viewPan = holoAnchor === "head" ? 1 : 0; // 視点は頭足配置の中心から始める
   await fsM.setDoc(r.holoStateDoc, {
     active: true,
@@ -3506,7 +3550,7 @@ $("holoBtn").addEventListener("click", async ()=>{
     anchor: holoAnchor,
     motion: first ? { name: first, startedAtMs: nowSrv(), seq: 1 } : null,
     prep: null,
-    view: { rotY: 0, zoom: 1, pan: viewPan, offX: 0, offZ: 0, fov: 32, topZoom: 1 },
+    view: { rotY: 0, zoom: 1, pan: viewPan, offX: 0, offZ: 0, fov: 32, topFov: 32, scale: 1 },
     viewBy: deviceId,
     startedBy: deviceName || "端末",
     updatedAt: fsM.serverTimestamp()
