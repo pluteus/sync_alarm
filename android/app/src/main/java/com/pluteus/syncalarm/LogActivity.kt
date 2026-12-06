@@ -17,7 +17,10 @@ class LogActivity : AppCompatActivity() {
     private var lastCount = -1
     private val refresher = object : Runnable {
         override fun run() {
-            if (LogStore.entries().size != lastCount) render()
+            // ユーザーが範囲選択している間は再描画しない（再描画すると選択が消えてしまうため）
+            val selActive = binding.logText.selectionStart >= 0 &&
+                binding.logText.selectionEnd > binding.logText.selectionStart
+            if (!selActive && LogStore.entries().size != lastCount) render()
             handler.postDelayed(this, 1000)
         }
     }

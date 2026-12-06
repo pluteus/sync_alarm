@@ -9,7 +9,9 @@
   #wrap{position:fixed;inset:0;touch-action:none}
   canvas{display:block;width:100%;height:100%;touch-action:none}
   #status{position:fixed;left:12px;bottom:56px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
-  #fovBar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:5;display:flex;align-items:center;gap:10px;background:rgba(16,22,44,.78);border:1px solid #2b3a5f;border-radius:999px;padding:6px 14px;color:#9fb3c8;font:13px sans-serif}
+  #fovBar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:5;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid #2b3a5f;border-radius:18px;padding:8px 14px;color:#9fb3c8;font:13px sans-serif}
+  #fovBar .fov-row{display:flex;align-items:center;gap:10px}
+  #fovBar .fov-row>span:first-child{width:3.4em;flex:none}
   #fovBar input[type=range]{width:46vw;accent-color:#f5a623}
   #fovVal{min-width:34px;text-align:right;color:#e8edf7}
 </style>
@@ -26,9 +28,16 @@
 <div id="wrap"></div>
 <div id="status">読み込み中…</div>
 <div id="fovBar">
-  <span>画角</span>
-  <input type="range" id="fovSlider" min="20" max="100" step="1" value="32">
-  <span id="fovVal">32°</span>
+  <div class="fov-row">
+    <span>画角</span>
+    <input type="range" id="fovSlider" min="20" max="100" step="1" value="32">
+    <span id="fovVal">32°</span>
+  </div>
+  <div class="fov-row">
+    <span>サイズ</span>
+    <input type="range" id="sizeSlider" min="0.4" max="3" step="0.05" value="1">
+    <span id="sizeVal">×1</span>
+  </div>
 </div>
 <script type="module">
 // 同期アラーム Android版のホログラム表示ページ（WebView内で動作）。
@@ -153,7 +162,10 @@ function applyCamera(){
   syncFovSlider();
   if(S && S.position === "top"){
     // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする
-    const distT = Math.max(dist * 1.15 / Math.tan(vfov / 2), dist * 1.15 / Math.tan(hfov / 2)) / (viewTopZoom || 1);
+    // 頭上カメラの距離は現在の画角に連動させない（基準画角32°で固定）。画角を変えてもキャラの大きさが変わらないようにするため。
+    const refV = 32 * Math.PI / 180;
+    const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
+    const distT = Math.max(dist * 1.15 / Math.tan(refV / 2), dist * 1.15 / Math.tan(refH / 2)) / (viewTopZoom || 1);
     h.visH = 2 * distT * Math.tan(vfov / 2);
     h.camera.up.set(0, 0, -1);
     h.camera.position.set(viewOffX, distT, viewOffZ + distT * 0.001);
@@ -351,11 +363,16 @@ function scheduleViewWrite(){
 /* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
 /* 画角スライダー（画面下部）：全カメラの画角を一斉に変える（同期される） */
 let fovSliding = false;
+let sizeSliding = false;
 function syncFovSlider(){
   const sl = document.getElementById("fovSlider");
   if(sl && !fovSliding) sl.value = String(Math.round(viewFov));
   const v = document.getElementById("fovVal");
   if(v) v.textContent = Math.round(viewFov) + "°";
+  const ss = document.getElementById("sizeSlider");
+  if(ss && !sizeSliding) ss.value = String(viewTopZoom || 1);
+  const sv = document.getElementById("sizeVal");
+  if(sv) sv.textContent = "×" + parseFloat((viewTopZoom || 1).toFixed(2));
 }
 document.getElementById("fovSlider").addEventListener("input", (e)=>{
   viewFov = Math.min(100, Math.max(20, Number(e.target.value) || 32));
@@ -364,6 +381,13 @@ document.getElementById("fovSlider").addEventListener("input", (e)=>{
 });
 document.getElementById("fovSlider").addEventListener("pointerdown", ()=>{ fovSliding = true; });
 window.addEventListener("pointerup", ()=>{ fovSliding = false; });
+document.getElementById("sizeSlider").addEventListener("input", (e)=>{
+  viewTopZoom = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
+  viewDirty = true; applyTransform(); scheduleViewWrite();
+  syncFovSlider();
+});
+document.getElementById("sizeSlider").addEventListener("pointerdown", ()=>{ sizeSliding = true; });
+window.addEventListener("pointerup", ()=>{ sizeSliding = false; });
 function resetView(){
   viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopZoom = 1;
   viewPan = (S && S.anchor === "head") ? 1 : 0;
