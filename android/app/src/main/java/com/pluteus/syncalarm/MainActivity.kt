@@ -259,6 +259,14 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val (model, anchor) = Repo.fetchHoloSettings(uid)
             val pan = if (anchor == "head") 1.0 else 0.0
+            // キャラクター位置（offX / offZ）は前回終了時のまま保持する（現在の保存値を読み直して書き戻す）
+            val curView = try {
+                Repo.holoDoc(uid)?.get()?.await()?.get("view") as? Map<*, *>
+            } catch (e: Exception) {
+                null
+            }
+            val offX = (curView?.get("offX") as? Number)?.toDouble() ?: 0.0
+            val offZ = (curView?.get("offZ") as? Number)?.toDouble() ?: 0.0
             Repo.holoDoc(uid)?.set(
                 mapOf(
                     "active" to true,
@@ -266,7 +274,7 @@ class MainActivity : AppCompatActivity() {
                     "anchor" to (anchor ?: "feet"),
                     "motion" to null,
                     "prep" to null,
-                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0, "fov" to 32.0, "topFov" to 32.0, "scale" to 1.0),
+                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to 32.0, "scale" to 1.0),
                     "viewBy" to Prefs.deviceId(this@MainActivity),
                     "startedBy" to Prefs.deviceName(this@MainActivity),
                     "updatedAt" to FieldValue.serverTimestamp()

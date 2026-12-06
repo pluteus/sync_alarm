@@ -131,32 +131,39 @@ function applyCamera(){
   const anchorY = viewPan * h.height;
   const vfov = viewFov * Math.PI / 180;
   h.camera.fov = viewFov;
-  let dist = (h.height * 1.08) / Math.tan(vfov / 2);
+  let baseDist = (h.height * 1.08) / Math.tan(vfov / 2);
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * h.camera.aspect);
-  dist = Math.max(dist, (h.height * 0.45) / Math.tan(hfov / 2));
-  dist /= viewZoom;
-  h.visH = 2 * dist * Math.tan(vfov / 2);
+  baseDist = Math.max(baseDist, (h.height * 0.45) / Math.tan(hfov / 2));
+  baseDist /= viewZoom;
+  // リグ移動量のうち視線方向の成分を距離から差し引く。カメラからキャラまでの奥行きが常に基準距離に保たれるので、
+  // 画角を変えても（基準距離が変わっても）キャラクターの画面上の位置と大きさは変わらない
+  const dirsAll = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
+  const distFor = (d)=> Math.max(0.3, baseDist - (viewOffX * d[0] + viewOffZ * d[2]));
+  const myPos = (S && S.position) || "front";
+  const dist = myPos === "top" ? baseDist : distFor(dirsAll[myPos] || dirsAll.front);
+  h.visH = 2 * baseDist * Math.tan(vfov / 2);
   // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（距離 dist）に置き、
   // カメラ移動量ぶんキャラからずれて表示されるので、位置関係と画角がそのまま確認できる
   if(h.camMarkers){
     const cm = h.camMarkers, g = cm.group;
     g.visible = (S && S.position) === "top";
     if(g.visible){
-      const r = dist, sc = Math.max(0.7, h.height / 1.6);
+      const sc = Math.max(0.7, h.height / 1.6);
       g.position.set(viewOffX, 0, viewOffZ);
       const half = Math.atan(Math.tan(vfov / 2) * h.camera.aspect); // 水平画角の半分
       if(Math.abs(half - cm.half) > 0.005){
         cm.half = half;
         for(const c of [cm.front, cm.back, cm.right, cm.left]){ c.fan.geometry.dispose(); c.fan.geometry = cm.fanGeo(half); }
       }
-      const place = (c, x, z, rotY)=>{
-        c.g.position.set(x, 0, z); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
+      const place = (c, d, rotY)=>{
+        const r = distFor(d); // その方向の実際のカメラ距離（マーカーは実際のカメラ位置に置く）
+        c.g.position.set(d[0] * r, 0, d[2] * r); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
       };
-      place(cm.front, 0, r, 0);
-      place(cm.back, 0, -r, Math.PI);
-      place(cm.right, r, 0, Math.PI / 2);
-      place(cm.left, -r, 0, -Math.PI / 2);
-      cm.ring.scale.set(r, 1, r);
+      place(cm.front, dirsAll.front, 0);
+      place(cm.back, dirsAll.back, Math.PI);
+      place(cm.right, dirsAll.right, Math.PI / 2);
+      place(cm.left, dirsAll.left, -Math.PI / 2);
+      cm.ring.scale.set(baseDist, 1, baseDist);
     }
   }
   h.curDist = dist;
@@ -166,7 +173,8 @@ function applyCamera(){
     // 頭上カメラの距離は基準画角32°で固定し、画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
     const refV = 32 * Math.PI / 180;
     const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
-    const distT = Math.max(dist * 1.15 / Math.tan(refV / 2), dist * 1.15 / Math.tan(refH / 2));
+    const fitD = baseDist + Math.hypot(viewOffX, viewOffZ); // リグをずらした分も含めて四方向カメラが全部入る距離
+    const distT = Math.max(fitD * 1.15 / Math.tan(refV / 2), fitD * 1.15 / Math.tan(refH / 2));
     const topVfov = viewTopFov * Math.PI / 180;
     h.camera.fov = viewTopFov;
     h.visH = 2 * distT * Math.tan(topVfov / 2);
@@ -175,8 +183,7 @@ function applyCamera(){
     h.camera.lookAt(viewOffX, 0, viewOffZ);
   } else {
     h.camera.up.set(0, 1, 0);
-    const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
-    const d = dirs[(S && S.position) || "front"] || dirs.front;
+    const d = dirsAll[myPos] || dirsAll.front;
     h.camera.position.set(d[0]*dist + viewOffX, anchorY, d[2]*dist + viewOffZ);
     h.camera.lookAt(viewOffX, anchorY, viewOffZ);
   }
