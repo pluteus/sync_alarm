@@ -37,7 +37,14 @@ object UpdateChecker {
 
     suspend fun check(ctx: Context) {
         val found = withContext(Dispatchers.IO) { fetchLatest() } ?: return
-        val cur = parseVersion(BuildConfig.VERSION_NAME) ?: return
+        // 現在のバージョンは PackageManager から取る（このプロジェクトでは BuildConfig を生成していない）
+        val curName = try {
+            @Suppress("DEPRECATION")
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
+        } catch (e: Exception) {
+            null
+        }
+        val cur = curName?.let { parseVersion(it) } ?: return
         if (cmp(found.ver, cur) <= 0) return
         val verStr = verText(found.ver)
         if (Prefs.updatePrompted(ctx) == verStr) return // 同じバージョンでは一度だけ促す
