@@ -55,7 +55,8 @@ function nowSrv(){ return Date.now() + offsetMs; }
 let THREE, H = null, loadSeq = 0;
 let viewRotY = 0, viewZoom = 1, viewPan = 0, viewDirty = false, viewTimer = 0, dragging = false;
 let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される。画面下部のスライダーで変更）
-let viewTopZoom = 1; // 頭上カメラ専用のズーム（同期される。頭上表示でのピンチで変更）
+let viewTopFov = 32; // 頭上カメラ専用の画角（度、同期される。頭上表示でのピンチで変更。側面カメラの画角スライダーとは別）
+let viewScale = 1; // キャラクターの大きさ（モデルの拡大率、同期される。表示画面下部のサイズスライダーで変更）
 let viewOffX = 0, viewOffZ = 0; // 全カメラ共通の移動量（頭上から見た平面上のオフセット）
 let motionList = [];
 let playedSeq = 0;       // 再生中のモーションの seq
@@ -162,11 +163,13 @@ function applyCamera(){
   syncFovSlider();
   if(S && S.position === "top"){
     // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする
-    // 頭上カメラの距離は現在の画角に連動させない（基準画角32°で固定）。画角を変えてもキャラの大きさが変わらないようにするため。
+    // 頭上カメラの距離は基準画角32°で固定し、画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
     const refV = 32 * Math.PI / 180;
     const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
-    const distT = Math.max(dist * 1.15 / Math.tan(refV / 2), dist * 1.15 / Math.tan(refH / 2)) / (viewTopZoom || 1);
-    h.visH = 2 * distT * Math.tan(vfov / 2);
+    const distT = Math.max(dist * 1.15 / Math.tan(refV / 2), dist * 1.15 / Math.tan(refH / 2));
+    const topVfov = viewTopFov * Math.PI / 180;
+    h.camera.fov = viewTopFov;
+    h.visH = 2 * distT * Math.tan(topVfov / 2);
     h.camera.up.set(0, 0, -1);
     h.camera.position.set(viewOffX, distT, viewOffZ + distT * 0.001);
     h.camera.lookAt(viewOffX, 0, viewOffZ);
@@ -180,7 +183,9 @@ function applyCamera(){
   h.camera.updateProjectionMatrix();
 }
 function applyTransform(){
-  if(H && H.vrm) H.vrm.scene.rotation.y = viewRotY;
+  // 回転と拡大は、キャラクターの中心を軸にしたピボット経由で適用する（モデルの原点が中心からずれていても回転がぶれない）
+  if(H && H.pivot){ H.pivot.rotation.y = viewRotY; H.pivot.scale.setScalar(viewScale || 1); }
+  else if(H && H.vrm) H.vrm.scene.rotation.y = viewRotY;
   applyCamera();
 }
 async function loadMotionList(){
@@ -207,13 +212,19 @@ async function loadModel(name){
     if(seq !== loadSeq) return;
     const vrm = gltf.userData.vrm;
     if(!vrm) throw new Error("VRMとして読み込めませんでした");
-    if(h.vrm){ h.scene.remove(h.vrm.scene); try{ h.vrmM.VRMUtils.deepDispose(h.vrm.scene); }catch(_){} }
+    if(h.vrm){ h.scene.remove(h.pivot || h.vrm.scene); try{ h.vrmM.VRMUtils.deepDispose(h.vrm.scene); }catch(_){} h.pivot = null; }
     h.vrm = vrm; h.modelName = name; h.motionName = ""; h.action = null;
     // モデルが変わるとクリップは作り直しになるので、準備済み・切替待ちは破棄する
     prepared = null; pending = null; preparingSeq = 0; playedSeq = 0;
-    h.scene.add(vrm.scene);
     const box = new THREE.Box3().setFromObject(vrm.scene);
     h.height = Math.max(0.5, box.max.y - box.min.y);
+    // キャラクターの中心（バウンディングボックスの中心）が原点に来るようずらし、ピボット配下に置く
+    const pivot = new THREE.Group();
+    vrm.scene.position.x -= (box.min.x + box.max.x) / 2;
+    vrm.scene.position.z -= (box.min.z + box.max.z) / 2;
+    pivot.add(vrm.scene);
+    h.scene.add(pivot);
+    h.pivot = pivot;
     h.mixer = new THREE.AnimationMixer(vrm.scene);
     applyTransform();
     blog("読込", "モデル「" + name + "」を読み込みました");
@@ -357,7 +368,7 @@ function scheduleViewWrite(){
     viewTimer = 0;
     if(!viewDirty) return;
     viewDirty = false;
-    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan, offX:viewOffX, offZ:viewOffZ, fov:viewFov, topZoom:viewTopZoom })); }catch(_){}
+    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan, offX:viewOffX, offZ:viewOffZ, fov:viewFov, topFov:viewTopFov, scale:viewScale })); }catch(_){}
   }, 180);
 }
 /* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
@@ -370,9 +381,9 @@ function syncFovSlider(){
   const v = document.getElementById("fovVal");
   if(v) v.textContent = Math.round(viewFov) + "°";
   const ss = document.getElementById("sizeSlider");
-  if(ss && !sizeSliding) ss.value = String(viewTopZoom || 1);
+  if(ss && !sizeSliding) ss.value = String(viewScale || 1);
   const sv = document.getElementById("sizeVal");
-  if(sv) sv.textContent = "×" + parseFloat((viewTopZoom || 1).toFixed(2));
+  if(sv) sv.textContent = "×" + parseFloat((viewScale || 1).toFixed(2));
 }
 document.getElementById("fovSlider").addEventListener("input", (e)=>{
   viewFov = Math.min(100, Math.max(20, Number(e.target.value) || 32));
@@ -382,14 +393,14 @@ document.getElementById("fovSlider").addEventListener("input", (e)=>{
 document.getElementById("fovSlider").addEventListener("pointerdown", ()=>{ fovSliding = true; });
 window.addEventListener("pointerup", ()=>{ fovSliding = false; });
 document.getElementById("sizeSlider").addEventListener("input", (e)=>{
-  viewTopZoom = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
+  viewScale = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
   viewDirty = true; applyTransform(); scheduleViewWrite();
   syncFovSlider();
 });
 document.getElementById("sizeSlider").addEventListener("pointerdown", ()=>{ sizeSliding = true; });
 window.addEventListener("pointerup", ()=>{ sizeSliding = false; });
 function resetView(){
-  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopZoom = 1;
+  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopFov = 32; viewScale = 1;
   viewPan = (S && S.anchor === "head") ? 1 : 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; applyTransform(); scheduleViewWrite();
@@ -471,7 +482,7 @@ function attachGestures(el){
         if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
           // ピンチ：側面表示はキャラの拡大縮小、頭上表示は頭上カメラ自体のズーム
           if(S && S.position === "top"){
-            viewTopZoom = Math.min(3, Math.max(0.4, viewTopZoom * (d / lastDist)));
+            viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
             viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
           }
@@ -527,7 +538,8 @@ window.HoloApp = {
         viewOffX = typeof S.view.offX === "number" ? S.view.offX : 0;
         viewOffZ = typeof S.view.offZ === "number" ? S.view.offZ : 0;
         if(typeof S.view.fov === "number") viewFov = Math.min(100, Math.max(20, S.view.fov));
-        if(typeof S.view.topZoom === "number") viewTopZoom = Math.min(3, Math.max(0.4, S.view.topZoom));
+        if(typeof S.view.topFov === "number") viewTopFov = Math.min(90, Math.max(15, S.view.topFov));
+        if(typeof S.view.scale === "number") viewScale = Math.min(3, Math.max(0.4, S.view.scale));
       }
       applyTransform();
       if(S.model) await loadModel(S.model);

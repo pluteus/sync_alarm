@@ -266,7 +266,7 @@ class MainActivity : AppCompatActivity() {
                     "anchor" to (anchor ?: "feet"),
                     "motion" to null,
                     "prep" to null,
-                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0, "fov" to 32.0, "topZoom" to 1.0),
+                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0, "fov" to 32.0, "topFov" to 32.0, "scale" to 1.0),
                     "viewBy" to Prefs.deviceId(this@MainActivity),
                     "startedBy" to Prefs.deviceName(this@MainActivity),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -527,11 +527,12 @@ class MainActivity : AppCompatActivity() {
                 a.days.sorted().joinToString(" ") { dn[it] } + " " + Lang.s(this, "くり返し")
             else if (a.isFinished) Lang.s(this, "一回のみ（終了）")
             else Lang.s(this, "一回のみ")
-            // 行の表記は「時:分 ラベル 開始 編集」（有効中は開始ボタンが「停止」になる。削除は編集画面の中）
-            row.startStopBtn.text = Lang.s(this, if (a.enabled) "停止" else "開始")
-            row.startStopBtn.setOnClickListener {
-                val uid = Repo.uid() ?: return@setOnClickListener
-                if (a.enabled) {
+            // 行の表記は「時:分 ラベル オンオフスイッチ 編集」（削除は編集画面の中）
+            row.enabledSwitch.setOnCheckedChangeListener(null)
+            row.enabledSwitch.isChecked = a.enabled
+            row.enabledSwitch.setOnCheckedChangeListener { _, checked ->
+                val uid = Repo.uid() ?: return@setOnCheckedChangeListener
+                if (!checked) {
                     Repo.alarmsCol(uid)?.document(a.id)?.update("enabled", false)
                 } else {
                     // 再び有効にしたら「終了」印も外す
@@ -630,9 +631,13 @@ class MainActivity : AppCompatActivity() {
         dlg.minutesPicker.minValue = 0
         dlg.minutesPicker.maxValue = 59
         if (existing != null) {
-            // 編集時はそのタイマーの設定時間とラベルを引き継ぐ
-            dlg.hoursPicker.value = (existing.durationMs / 3600000).toInt()
-            dlg.minutesPicker.value = (existing.durationMs % 3600000 / 60000).toInt()
+            // 編集時はそのタイマーの設定時間とラベルを引き継ぐ。開始中・一時停止中は現在の残り時間をデフォルトにする（分単位に切り上げ）
+            var totalMs = existing.durationMs
+            val now = TimeSync.now(this)
+            if (existing.endsAtMs > now) totalMs = (existing.endsAtMs - now + 59999) / 60000 * 60000
+            else if (existing.pausedMs > 0) totalMs = (existing.pausedMs + 59999) / 60000 * 60000
+            dlg.hoursPicker.value = (totalMs / 3600000).toInt()
+            dlg.minutesPicker.value = (totalMs % 3600000 / 60000).toInt()
             dlg.labelInput.setText(existing.label)
         } else {
             // 追加時のデフォルトは前回設定した時間（全端末で共有）
