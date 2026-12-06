@@ -27,6 +27,7 @@ class LogActivity : AppCompatActivity() {
         LogStore.init(this)
         binding = ActivityLogBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.logText.setTextIsSelectable(true) // ログは範囲選択してコピーできるようにする
         binding.logCloseBtn.setOnClickListener { finish() }
         binding.logClearBtn.setOnClickListener {
             LogStore.clear()

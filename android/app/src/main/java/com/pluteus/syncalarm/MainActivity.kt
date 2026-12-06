@@ -106,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private var stateMap: Map<String, Any?>? = null
     private val handler = Handler(Looper.getMainLooper())
     private var testRingActive = false
+    private var updateChecked = false // Drive フォルダの更新APK確認は起動ごとに1回だけ
 
     private val dayNames = arrayOf("日", "月", "火", "水", "木", "金", "土")
 
@@ -229,6 +230,13 @@ class MainActivity : AppCompatActivity() {
         binding.mainLayout.visibility = View.VISIBLE
         requestNotificationPermission()
         updatePermWarning()
+        // 起動時に Google Drive フォルダの更新APKを監視する（新しい版があれば促す）
+        if (!updateChecked) {
+            updateChecked = true
+            lifecycleScope.launch {
+                try { UpdateChecker.check(this@MainActivity) } catch (e: Exception) { }
+            }
+        }
     }
 
     override fun onResume() {
@@ -258,7 +266,7 @@ class MainActivity : AppCompatActivity() {
                     "anchor" to (anchor ?: "feet"),
                     "motion" to null,
                     "prep" to null,
-                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0, "fov" to 32.0),
+                    "view" to mapOf("rotY" to 0.0, "zoom" to 1.0, "pan" to pan, "offX" to 0.0, "offZ" to 0.0, "fov" to 32.0, "topZoom" to 1.0),
                     "viewBy" to Prefs.deviceId(this@MainActivity),
                     "startedBy" to Prefs.deviceName(this@MainActivity),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -519,30 +527,20 @@ class MainActivity : AppCompatActivity() {
                 a.days.sorted().joinToString(" ") { dn[it] } + " " + Lang.s(this, "くり返し")
             else if (a.isFinished) Lang.s(this, "一回のみ（終了）")
             else Lang.s(this, "一回のみ")
-            row.enabledSwitch.isChecked = a.enabled
-            row.enabledSwitch.setOnCheckedChangeListener { _, checked ->
-                val uid = Repo.uid() ?: return@setOnCheckedChangeListener
-                if (checked) {
+            // 行の表記は「時:分 ラベル 開始 編集」（有効中は開始ボタンが「停止」になる。削除は編集画面の中）
+            row.startStopBtn.text = Lang.s(this, if (a.enabled) "停止" else "開始")
+            row.startStopBtn.setOnClickListener {
+                val uid = Repo.uid() ?: return@setOnClickListener
+                if (a.enabled) {
+                    Repo.alarmsCol(uid)?.document(a.id)?.update("enabled", false)
+                } else {
                     // 再び有効にしたら「終了」印も外す
                     Repo.alarmsCol(uid)?.document(a.id)
                         ?.update(mapOf("enabled" to true, "finishedAt" to FieldValue.delete()))
-                } else {
-                    Repo.alarmsCol(uid)?.document(a.id)?.update("enabled", false)
                 }
             }
-            row.editBtn.text = if (a.isFinished) Lang.s(this, "再使用") else Lang.s(this, "編集")
+            row.editBtn.text = Lang.s(this, "編集")
             row.editBtn.setOnClickListener { showAlarmDialog(a) }
-            row.deleteBtn.text = Lang.s(this, "削除")
-            row.deleteBtn.setOnClickListener {
-                AlertDialog.Builder(this)
-                    .setMessage(Lang.s(this, "このアラームを削除しますか？"))
-                    .setPositiveButton(Lang.s(this, "削除")) { _, _ ->
-                        val uid = Repo.uid() ?: return@setPositiveButton
-                        Repo.alarmsCol(uid)?.document(a.id)?.delete()
-                    }
-                    .setNegativeButton(Lang.s(this, "キャンセル"), null)
-                    .show()
-            }
             container.addView(row.root)
         }
     }
@@ -578,11 +576,11 @@ class MainActivity : AppCompatActivity() {
                 else -> hmsText(t.endsAtMs - TimeSync.now(this))
             }
             timerRemainViews[t.id] = row.remainText
+            row.labelText.text = t.label
             row.startBtn.text = Lang.s(this, "開始")
             row.stopBtn.text = Lang.s(this, "一時停止")
             row.resumeBtn.text = Lang.s(this, "再開")
             row.editBtn.text = Lang.s(this, "編集")
-            row.deleteBtn.text = Lang.s(this, "削除")
             if (standby) {
                 row.startBtn.visibility = View.VISIBLE
                 row.startBtn.setOnClickListener {
@@ -620,16 +618,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             row.editBtn.setOnClickListener { showTimerDialog(t) }
-            row.deleteBtn.setOnClickListener {
-                AlertDialog.Builder(this)
-                    .setMessage(Lang.s(this, "このタイマーを削除しますか？"))
-                    .setPositiveButton(Lang.s(this, "削除")) { _, _ ->
-                        val uid = Repo.uid() ?: return@setPositiveButton
-                        Repo.timersCol(uid)?.document(t.id)?.delete()
-                    }
-                    .setNegativeButton(Lang.s(this, "キャンセル"), null)
-                    .show()
-            }
             container.addView(row.root)
         }
     }
@@ -725,6 +713,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("キャンセル", null)
+            .apply {
+                // 削除は編集画面の中に置く
+                if (existing != null) setNeutralButton("削除") { _, _ ->
+                    Repo.timersCol(uid)?.document(existing.id)?.delete()
+                }
+            }
             .show()
     }
 
@@ -797,6 +791,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("キャンセル", null)
+            .apply {
+                // 削除は編集画面の中に置く
+                if (existing != null) setNeutralButton("削除") { _, _ ->
+                    Repo.alarmsCol(uid)?.document(existing.id)?.delete()
+                }
+            }
             .show()
     }
 
@@ -1249,10 +1249,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("⚙️ " + Lang.s(this, "設定"))
             .setView(dlg.root)
-            .setNegativeButton(Lang.s(this, "閉じる"), null)
             .create()
+        dlg.settingsTitle.text = "⚙️ " + Lang.s(this, "設定")
+        dlg.settingsCloseBtn.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener { settingsSoundRefresh = null; settingsTrackRefresh = null; settingsTimeRefresh = null }
         dlg.logoutBtn.setOnClickListener {
             Repo.auth()?.signOut()

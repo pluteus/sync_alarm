@@ -38,10 +38,12 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <Switch
-        android:id="@+id/enabledSwitch"
+    <Button
+        android:id="@+id/startStopBtn"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content" />
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:text="開始" />
 
     <Button
         android:id="@+id/editBtn"
@@ -49,11 +51,4 @@
         android:layout_height="wrap_content"
         android:minWidth="0dp"
         android:text="編集" />
-
-    <Button
-        android:id="@+id/deleteBtn"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minWidth="0dp"
-        android:text="削除" />
 </LinearLayout>

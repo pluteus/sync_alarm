@@ -197,12 +197,14 @@ object Repo {
                 }
             } catch (e: Exception) { /* OFF化に失敗しても停止自体は成立させる */ }
             try {
-                // タイマーは止めた端末が削除する（鳴り終わったら役目を終える）
+                // タイマーは鳴動後も削除しない：開始待ち（スタンバイ）に戻すだけにする
                 val tdoc = timersCol(uid)?.document(alarmId)?.get()?.await()
                 if (tdoc != null && tdoc.exists()) {
-                    timersCol(uid)?.document(alarmId)?.delete()?.await()
+                    timersCol(uid)?.document(alarmId)?.update(
+                        mapOf("endsAtMs" to 0L, "pausedMs" to 0L)
+                    )?.await()
                 }
-            } catch (e: Exception) { /* 削除に失敗しても停止自体は成立させる */ }
+            } catch (e: Exception) { /* 戻すのに失敗しても停止自体は成立させる */ }
         }
     }
 

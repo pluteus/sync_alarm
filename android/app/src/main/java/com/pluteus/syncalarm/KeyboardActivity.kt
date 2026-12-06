@@ -59,6 +59,9 @@ class KeyboardActivity : AppCompatActivity() {
         MemoStore.start(this)
         binding.kbdCloseBtn.setOnClickListener { finish() }
         binding.kbdDelLineBtn.setOnClickListener { deleteCurrentLine() }
+        // 入力欄のスワイプでキャレットを上下左右に移動する（両モード共通）
+        attachCaretSwipe(binding.kbdLine)
+        attachCaretSwipe(binding.kbdOsInput)
         // OS入力欄の行頭でのDELは、前の行との間の改行を消して行をつなげる（効かないIMEでは「行を削除」ボタンを使う）
         binding.kbdOsInput.setOnKeyListener { _, keyCode, e ->
             if (keyCode == android.view.KeyEvent.KEYCODE_DEL && e.action == android.view.KeyEvent.ACTION_DOWN &&
@@ -244,6 +247,70 @@ class KeyboardActivity : AppCompatActivity() {
             val charW = binding.kbdLine.textSize * 0.62f
             val x = (before.length * charW - 60).toInt().coerceAtLeast(0)
             binding.kbdLineScroll.scrollTo(x, 0)
+        }
+    }
+
+    /** 入力欄のスワイプでキャレット移動：左右＝1文字ずつ、上下＝行ごと（列はできるだけ維持）。 */
+    private fun attachCaretSwipe(target: android.view.View) {
+        val density = resources.displayMetrics.density
+        val stepX = 26f * density
+        val stepY = 38f * density
+        var ax = 0f
+        var ay = 0f
+        var active = false
+        target.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    active = true
+                    ax = e.x
+                    ay = e.y
+                    target.parent?.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!active) return@setOnTouchListener false
+                    val dx = e.x - ax
+                    val dy = e.y - ay
+                    var used = false
+                    if (kotlin.math.abs(dx) >= stepX) {
+                        val steps = (dx / stepX).toInt()
+                        MemoStore.setCaret(this, MemoStore.caret + steps)
+                        ax += steps * stepX
+                        used = true
+                    }
+                    if (kotlin.math.abs(dy) >= stepY) {
+                        val lines = MemoStore.text.split("\n")
+                        val caret = MemoStore.caret.coerceIn(0, MemoStore.text.length)
+                        var acc = 0
+                        var li = lines.size - 1
+                        var col = 0
+                        for (i in lines.indices) {
+                            if (caret <= acc + lines[i].length) { li = i; col = caret - acc; break }
+                            acc += lines[i].length + 1
+                        }
+                        val nl = (li + if (dy > 0) 1 else -1).coerceIn(0, lines.size - 1)
+                        if (nl != li) {
+                            var np = 0
+                            for (i in 0 until nl) np += lines[i].length + 1
+                            MemoStore.setCaret(this, np + minOf(col, lines[nl].length))
+                        }
+                        ay += if (dy > 0) stepY else -stepY
+                        used = true
+                    }
+                    if (used) {
+                        renderLine()
+                        if (mode == "os") syncOsInput()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    active = false
+                    false
+                }
+                else -> false
+            }
         }
     }
 

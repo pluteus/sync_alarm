@@ -8,7 +8,10 @@
   html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden;touch-action:none}
   #wrap{position:fixed;inset:0;touch-action:none}
   canvas{display:block;width:100%;height:100%;touch-action:none}
-  #status{position:fixed;left:12px;bottom:12px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
+  #status{position:fixed;left:12px;bottom:56px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
+  #fovBar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:5;display:flex;align-items:center;gap:10px;background:rgba(16,22,44,.78);border:1px solid #2b3a5f;border-radius:999px;padding:6px 14px;color:#9fb3c8;font:13px sans-serif}
+  #fovBar input[type=range]{width:46vw;accent-color:#f5a623}
+  #fovVal{min-width:34px;text-align:right;color:#e8edf7}
 </style>
 <script type="importmap">
 { "imports": {
@@ -22,6 +25,11 @@
 <body>
 <div id="wrap"></div>
 <div id="status">読み込み中…</div>
+<div id="fovBar">
+  <span>画角</span>
+  <input type="range" id="fovSlider" min="20" max="100" step="1" value="32">
+  <span id="fovVal">32°</span>
+</div>
 <script type="module">
 // 同期アラーム Android版のホログラム表示ページ（WebView内で動作）。
 // 描画まわりはPWA版と同じ計算。状態の読み書きはネイティブ側（AndroidHoloブリッジ）が
@@ -37,7 +45,8 @@ function nowSrv(){ return Date.now() + offsetMs; }
 
 let THREE, H = null, loadSeq = 0;
 let viewRotY = 0, viewZoom = 1, viewPan = 0, viewDirty = false, viewTimer = 0, dragging = false;
-let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される）
+let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される。画面下部のスライダーで変更）
+let viewTopZoom = 1; // 頭上カメラ専用のズーム（同期される。頭上表示でのピンチで変更）
 let viewOffX = 0, viewOffZ = 0; // 全カメラ共通の移動量（頭上から見た平面上のオフセット）
 let motionList = [];
 let playedSeq = 0;       // 再生中のモーションの seq
@@ -77,19 +86,14 @@ async function ensureEngine(){
       g.setIndex(idx);
       return g;
     };
-    const cornerGeo = new THREE.SphereGeometry(0.045, 12, 10);
-    const cornerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const mkCam = (color)=>{
       const g = new THREE.Group();
       const dot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), new THREE.MeshBasicMaterial({ color }));
       dot.position.y = 0.03; g.add(dot);
       const fan = new THREE.Mesh(fanGeo(0.3), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }));
       g.add(fan);
-      // 視野の手前・先端の8頂点を白い点で強調する（頭上表示でスワイプすると画角が変わる）
-      const corners = [];
-      for(let i = 0; i < 8; i++){ const m = new THREE.Mesh(cornerGeo, cornerMat); g.add(m); corners.push(m); }
       group.add(g);
-      return { g, dot, fan, corners };
+      return { g, dot, fan };
     };
     const front = mkCam(0x4da3ff), back = mkCam(0xff5d7a), right = mkCam(0xffc44d), left = mkCam(0x52e0a4);
     const pts = [];
@@ -135,17 +139,8 @@ function applyCamera(){
         cm.half = half;
         for(const c of [cm.front, cm.back, cm.right, cm.left]){ c.fan.geometry.dispose(); c.fan.geometry = cm.fanGeo(half); }
       }
-      const tanH = Math.tan(half), tanV = Math.tan(vfov / 2);
       const place = (c, x, z, rotY)=>{
         c.g.position.set(x, 0, z); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
-        const dN = r * 0.12;
-        c.corners.forEach((m, i)=>{
-          const d = i < 4 ? dN : r;
-          const sx = (i % 2 === 0) ? -1 : 1;
-          const sy = (i % 4 < 2) ? -1 : 1;
-          m.position.set(sx * tanH * d, sy * tanV * d, -d);
-          m.scale.setScalar(sc * 0.9);
-        });
       };
       place(cm.front, 0, r, 0);
       place(cm.back, 0, -r, Math.PI);
@@ -155,9 +150,10 @@ function applyCamera(){
     }
   }
   h.curDist = dist;
+  syncFovSlider();
   if(S && S.position === "top"){
     // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする
-    const distT = Math.max(dist * 1.15 / Math.tan(vfov / 2), dist * 1.15 / Math.tan(hfov / 2));
+    const distT = Math.max(dist * 1.15 / Math.tan(vfov / 2), dist * 1.15 / Math.tan(hfov / 2)) / (viewTopZoom || 1);
     h.visH = 2 * distT * Math.tan(vfov / 2);
     h.camera.up.set(0, 0, -1);
     h.camera.position.set(viewOffX, distT, viewOffZ + distT * 0.001);
@@ -349,12 +345,27 @@ function scheduleViewWrite(){
     viewTimer = 0;
     if(!viewDirty) return;
     viewDirty = false;
-    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan, offX:viewOffX, offZ:viewOffZ, fov:viewFov })); }catch(_){}
+    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan, offX:viewOffX, offZ:viewOffZ, fov:viewFov, topZoom:viewTopZoom })); }catch(_){}
   }, 180);
 }
 /* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
+/* 画角スライダー（画面下部）：全カメラの画角を一斉に変える（同期される） */
+let fovSliding = false;
+function syncFovSlider(){
+  const sl = document.getElementById("fovSlider");
+  if(sl && !fovSliding) sl.value = String(Math.round(viewFov));
+  const v = document.getElementById("fovVal");
+  if(v) v.textContent = Math.round(viewFov) + "°";
+}
+document.getElementById("fovSlider").addEventListener("input", (e)=>{
+  viewFov = Math.min(100, Math.max(20, Number(e.target.value) || 32));
+  viewDirty = true; applyTransform(); scheduleViewWrite();
+  syncFovSlider();
+});
+document.getElementById("fovSlider").addEventListener("pointerdown", ()=>{ fovSliding = true; });
+window.addEventListener("pointerup", ()=>{ fovSliding = false; });
 function resetView(){
-  viewRotY = 0; viewZoom = 1; viewFov = 32;
+  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopZoom = 1;
   viewPan = (S && S.anchor === "head") ? 1 : 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; applyTransform(); scheduleViewWrite();
@@ -377,10 +388,6 @@ function attachGestures(el){
       return { x: (v.x * 0.5 + 0.5) * rect.width + rect.left, y: (-v.y * 0.5 + 0.5) * rect.height + rect.top };
     };
     let best = null, bestD = 48;
-    for(const c of [H.camMarkers.front, H.camMarkers.back, H.camMarkers.right, H.camMarkers.left]){
-      for(const m of c.corners){ const p = toScreen(m); const d = Math.hypot(p.x - ex, p.y - ey); if(d < bestD){ bestD = d; best = "fov"; } }
-    }
-    if(best) return best;
     for(const c of [H.camMarkers.front, H.camMarkers.back, H.camMarkers.right, H.camMarkers.left]){
       const p = toScreen(c.dot); const d = Math.hypot(p.x - ex, p.y - ey); if(d < bestD){ bestD = d; best = "dolly"; }
     }
@@ -407,12 +414,6 @@ function attachGestures(el){
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 1){
       if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
-      if(gMode === "fov"){
-        // 視野の頂点を左右にスワイプ：全カメラの画角を一斉に変える（右で広く、左で狭く）
-        viewFov = Math.min(100, Math.max(20, gStartFov + (e.clientX - gStartX) * 0.12));
-        viewDirty = true; applyTransform(); scheduleViewWrite();
-        return;
-      }
       if(gMode === "dolly"){
         // カメラ印を上下にスワイプ：五方向のカメラが原点に向かって一斉に接近・離散する（上が接近）
         viewZoom = Math.min(3, Math.max(0.4, gStartZoom * Math.exp(-(e.clientY - gStartY) * 0.005)));
@@ -444,7 +445,12 @@ function attachGestures(el){
         const pinch = d - lastDist;
         const cdx = cx - lastCx, cdy = cy - lastCy;
         if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
-          viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
+          // ピンチ：側面表示はキャラの拡大縮小、頭上表示は頭上カメラ自体のズーム
+          if(S && S.position === "top"){
+            viewTopZoom = Math.min(3, Math.max(0.4, viewTopZoom * (d / lastDist)));
+          } else {
+            viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
+          }
           viewDirty = true; applyTransform(); scheduleViewWrite();
         } else if(S && (S.position === "front" || S.position === "top") && H && H.height > 0){
           // 正面端末の2本指スワイプ：4つのカメラを頭上から見た平面上で一斉に移動する
@@ -497,6 +503,7 @@ window.HoloApp = {
         viewOffX = typeof S.view.offX === "number" ? S.view.offX : 0;
         viewOffZ = typeof S.view.offZ === "number" ? S.view.offZ : 0;
         if(typeof S.view.fov === "number") viewFov = Math.min(100, Math.max(20, S.view.fov));
+        if(typeof S.view.topZoom === "number") viewTopZoom = Math.min(3, Math.max(0.4, S.view.topZoom));
       }
       applyTransform();
       if(S.model) await loadModel(S.model);

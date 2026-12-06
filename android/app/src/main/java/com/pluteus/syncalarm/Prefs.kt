@@ -16,6 +16,7 @@ object Prefs {
     private const val KEY_THEME = "uiTheme"
     private const val KEY_MEMO_RES_W = "memoResW"
     private const val KEY_MEMO_GUT_W = "memoGutW"
+    private const val KEY_UPDATE_PROMPTED = "updatePrompted"
     private const val KEY_SEC_CLOSED = "secClosed"
     private const val KEY_TIMER_H = "lastTimerHours"
     private const val KEY_TIMER_M = "lastTimerMinutes"
@@ -100,6 +101,13 @@ object Prefs {
 
     fun setMemoGutW(ctx: Context, wDp: Float) {
         sp(ctx).edit().putFloat(KEY_MEMO_GUT_W, wDp).apply()
+    }
+
+    /** 更新APKの通知を出した最後のバージョン（同じバージョンでは繰り返し促さない）。 */
+    fun updatePrompted(ctx: Context): String = sp(ctx).getString(KEY_UPDATE_PROMPTED, "") ?: ""
+
+    fun setUpdatePrompted(ctx: Context, v: String) {
+        sp(ctx).edit().putString(KEY_UPDATE_PROMPTED, v).apply()
     }
 
     /** メイン画面で折りたたまれているセクション（"a"=アラーム / "t"=タイマー）。既定は全て表示。 */
