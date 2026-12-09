@@ -150,7 +150,7 @@
   #holoCanvasWrap{position:absolute;inset:0}
   #holoCanvasWrap canvas{display:block;width:100%;height:100%;touch-action:none}
   #holoCloseBtn{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;width:46px;height:46px;padding:0;border-radius:50%;font-size:19px;background:rgba(20,24,40,.55);color:#fff;border:1px solid rgba(255,255,255,.35);z-index:2}
-  #holoStatus{position:absolute;left:0;right:0;bottom:calc(52px + env(safe-area-inset-bottom));text-align:center;color:#aab4cc;font-size:12.5px;z-index:2;pointer-events:none;padding:0 16px}
+  #holoStatus{position:absolute;left:0;right:0;bottom:calc(138px + env(safe-area-inset-bottom));text-align:center;color:#aab4cc;font-size:12.5px;z-index:2;pointer-events:none;padding:0 16px}
   #holoFovBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:3;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid var(--line);border-radius:18px;padding:8px 14px;color:#aab4cc;font-size:12.5px}
   #holoFovBar .fov-row{display:flex;align-items:center;gap:10px}
   #holoFovBar .fov-row>span:first-child{width:3.4em;flex:none}
@@ -479,6 +479,11 @@
   <button id="holoCloseBtn" aria-label="キャラクター表示を終了（全端末）">✕</button>
   <div id="holoFovBar">
     <div class="fov-row">
+      <span>距離</span>
+      <input type="range" id="holoDistSlider" min="2" max="12" step="0.1" value="6">
+      <span id="holoDistVal">6.0m</span>
+    </div>
+    <div class="fov-row">
       <span>画角</span>
       <input type="range" id="holoFovSlider" min="20" max="100" step="1" value="32">
       <span id="holoFovVal">32°</span>
@@ -650,7 +655,7 @@ let holoPreparingSeq = 0;  // 先行読み込み中の prep.seq
 let holoPending = null;    // {name, seq, clip, startedAtMs} 開始時刻待ちの切替
 let holoHeartbeatTimer = 0;
 let holoCommitBusy = false;
-let viewRotY = 0, viewZoom = 1, viewDirty = false, viewWriteTimer = null;
+let viewRotY = 0, viewCamDist = 0, viewDirty = false, viewWriteTimer = null;
 let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される。表示画面下部のスライダーで変更）
 let viewTopFov = 32; // 頭上カメラ専用の画角（度、同期される。頭上表示でのピンチで変更。側面カメラの画角スライダーとは別）
 let viewScale = 1; // キャラクターの大きさ（モデルの拡大率、同期される。表示画面下部のサイズスライダーで変更）
@@ -978,6 +983,59 @@ function updateStorageHeadBtns(){
   $("storageDelBtn").disabled = sel.length === 0;
   $("storageReupBtn").disabled = !sel.some(it=> it.local && it.kind);
 }
+/* ストレージ画面：ファイル名タップ時の動作（曲＝プレビュー再生＋鳴動曲にセット／モデル＝キャラ変更／モーション＝モーション変更） */
+let storagePreviewAudio = null, storagePreviewName = "";
+function stopStoragePreview(){
+  if(storagePreviewAudio){ try{ storagePreviewAudio.pause(); }catch(_){} storagePreviewAudio = null; }
+  storagePreviewName = "";
+}
+async function storagePlayMotion(name){
+  if(!fb || !user) return;
+  const { fsM } = fb; const r = refs();
+  const curSeq = holoState && holoState.motion ? (Number(holoState.motion.seq) || 0) : 0;
+  const patch = { motion: { name: name, startedAtMs: nowSrv() + 300, seq: curSeq + 1 }, prep: null, updatedAt: fsM.serverTimestamp() };
+  if(!holoState || !holoState.active){
+    patch.active = true;
+    patch.model = holoModel || "AliciaSolid.vrm";
+    patch.anchor = holoAnchor;
+    patch.startedBy = deviceName || "端末";
+  }
+  await fsM.setDoc(r.holoStateDoc, patch, { merge: true }).catch(()=>{});
+}
+async function storageTapItem(skind, it){
+  const status = $("storageStatus");
+  if(skind === "bgm"){
+    const value = it.local ? "local:" + it.name : it.name;
+    trackName = value;
+    localStorage.setItem(LS.track, trackName);
+    if(fb && user){ const { fsM } = fb; const r = refs(); await fsM.setDoc(r.settingsDoc, { trackName: trackName, trackUpdatedBy: deviceName || "端末", trackUpdatedAt: fsM.serverTimestamp() }, { merge: true }).catch(()=>{}); }
+    renderTrackSel();
+    if(storagePreviewName === it.name){ stopStoragePreview(); status.textContent = "プレビューを停止しました（鳴動曲: " + it.name + "）"; return; }
+    stopStoragePreview();
+    storagePreviewName = it.name;
+    try{
+      const c = await caches.open(BGM_CACHE);
+      const res = await c.match(it.url);
+      if(res){
+        const u = URL.createObjectURL(await res.blob());
+        storagePreviewAudio = new Audio(u);
+        storagePreviewAudio.addEventListener("ended", ()=>{ storagePreviewName = ""; });
+        await storagePreviewAudio.play();
+      }
+    }catch(_){}
+    status.textContent = "鳴動曲にセットしました（プレビュー再生中。もう一度タップで停止）: " + it.name;
+    return;
+  }
+  if(skind === "vrm"){
+    await selectHoloModel(it.local ? "local:" + it.name : it.name);
+    status.textContent = "モデルを変更しました: " + it.name;
+    return;
+  }
+  if(skind === "vrma"){
+    await storagePlayMotion(it.name);
+    status.textContent = "モーションを変更しました: " + it.name;
+  }
+}
 async function renderStorage(){
   const el = $("storageList");
   el.innerHTML = '<p class="sub">読み込み中…</p>';
@@ -1023,6 +1081,10 @@ async function renderStorage(){
       const wrap = document.createElement("div"); wrap.className = "sname-wrap";
       const nm = document.createElement("span"); nm.className = "sname"; nm.textContent = it.name;
       wrap.append(nm);
+      // ファイル名タップ：種類に応じたアクション（再生／変更）
+      const skind = sec.cache === VRMA_CACHE ? "vrma" : sec.kind;
+      wrap.style.cursor = "pointer";
+      wrap.addEventListener("click", ()=>{ storageTapItem(skind, it).catch(()=>{}); });
       const sz = document.createElement("span"); sz.className = "ssize"; sz.textContent = fmtBytes(it.size);
       row.append(cb, wrap, sz);
       if(it.local){
@@ -1067,7 +1129,7 @@ $("storageDelBtn").addEventListener("click", async ()=>{
   renderStorage();
 });
 $("storageBtn").addEventListener("click", ()=>{ $("storageOverlay").classList.add("show"); $("storageStatus").textContent = ""; renderStorage(); });
-$("storageCloseBtn").addEventListener("click", ()=> $("storageOverlay").classList.remove("show"));
+$("storageCloseBtn").addEventListener("click", ()=>{ stopStoragePreview(); $("storageOverlay").classList.remove("show"); });
 $("logBtn").addEventListener("click", ()=>{ $("logOverlay").classList.add("show"); renderLog(); });
 $("logCloseBtn").addEventListener("click", ()=> $("logOverlay").classList.remove("show"));
 $("logClearBtn").addEventListener("click", ()=>{ ulogEntries = []; try{ localStorage.removeItem(LS.log); }catch(_){} renderLog(); });
@@ -2919,7 +2981,7 @@ async function ensureHoloEngine(){
   scene.add(new THREE.AmbientLight(0xffffff, 1.6));
   const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 4, 3); scene.add(key);
   const fill = new THREE.DirectionalLight(0xaac4ff, 1.0); fill.position.set(-3, 2, -3); scene.add(fill);
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 500);
   // 頭上表示用：四方向カメラのマーカー（キャラとの位置関係の確認用。頭上表示のときだけ見える）
   // 各カメラは「位置の丸印＋キャラ方向を向いた扇形（画角）」で表す。扇形の幾何は画角が変わったら作り直す。
   const camMarkers = (()=>{
@@ -2972,51 +3034,42 @@ function holoApplyCamera(){
   const anchorY = viewPan * h.height; // 視点の高さ（足元0 … 頭1。上下スワイプで移動）
   const vfov = viewFov * Math.PI / 180;
   h.camera.fov = viewFov;
-  // 中心（足または頭）から上下にキャラ全長ぶん見える距離（画角から決まる基準距離）
-  let baseDist = (h.height * 1.08) / Math.tan(vfov / 2);
-  // 縦長画面では横幅も確保する
-  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * h.camera.aspect);
-  baseDist = Math.max(baseDist, (h.height * 0.45) / Math.tan(hfov / 2));
-  baseDist /= viewZoom;
-  // リグ移動量のうち視線方向の成分を距離から差し引く。カメラからキャラまでの奥行きが常に基準距離に保たれるので、
-  // 画角を変えても（基準距離が変わっても）キャラクターの画面上の位置と大きさは変わらない
-  const dirsAll = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
-  const distFor = (d)=> Math.max(0.3, baseDist - (viewOffX * d[0] + viewOffZ * d[2]));
-  const dist = holoPosition === "top" ? baseDist : distFor(dirsAll[holoPosition] || dirsAll.front);
-  h.visH = 2 * baseDist * Math.tan(vfov / 2); // キャラの平面での見える範囲の高さ（スワイプ換算用）
-  // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（距離 dist）に置き、
-  // カメラ移動量ぶんキャラからずれて表示されるので、位置関係と画角がそのまま確認できる
+  // カメラ距離は距離スライダーで指定する（全側面カメラ共通）。画角はレンズだけに効き、カメラ位置は変えない。
+  // 距離が未指定 (0) のときは、モデル全長が画角32°でちょうど収まる距離を自動で使う
+  const camDist = viewCamDist > 0 ? viewCamDist : (h.height * 1.08) / Math.tan(16 * Math.PI / 180);
+  h.visH = 2 * camDist * Math.tan(vfov / 2); // キャラの平面での見える範囲の高さ（スワイプ換算用）
+  // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（リグ中心から距離 camDist）に置くので、
+  // 四方向とも同じ距離・同じ画角でそろう
   if(h.camMarkers){
     const cm = h.camMarkers, g = cm.group;
     g.visible = holoPosition === "top";
     if(g.visible){
-      const sc = Math.max(0.7, h.height / 1.6);
+      const r = camDist, sc = Math.max(0.7, h.height / 1.6);
       g.position.set(viewOffX, 0, viewOffZ);
       const half = Math.atan(Math.tan(vfov / 2) * h.camera.aspect); // 水平画角の半分
       if(Math.abs(half - cm.half) > 0.005){
         cm.half = half;
         for(const c of [cm.front, cm.back, cm.right, cm.left]){ c.fan.geometry.dispose(); c.fan.geometry = cm.fanGeo(half); }
       }
-      const place = (c, d, rotY)=>{
-        const r = distFor(d); // その方向の実際のカメラ距離（マーカーは実際のカメラ位置に置く）
-        c.g.position.set(d[0] * r, 0, d[2] * r); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
+      const place = (c, x, z, rotY)=>{
+        c.g.position.set(x, 0, z); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
       };
-      place(cm.front, dirsAll.front, 0);
-      place(cm.back, dirsAll.back, Math.PI);
-      place(cm.right, dirsAll.right, Math.PI / 2);
-      place(cm.left, dirsAll.left, -Math.PI / 2);
-      cm.ring.scale.set(baseDist, 1, baseDist);
+      place(cm.front, 0, r, 0);
+      place(cm.back, 0, -r, Math.PI);
+      place(cm.right, r, 0, Math.PI / 2);
+      place(cm.left, -r, 0, -Math.PI / 2);
+      cm.ring.scale.set(r, 1, r);
     }
   }
-  h.curDist = dist;
+  h.curDist = camDist;
   holoSyncFovSlider();
   if(holoPosition === "top"){
-    // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにし、頭上専用ズームで割る
-    // 頭上カメラの距離は基準画角32°で固定し、画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
+    // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする。
+    // 頭上カメラの距離は側面カメラ距離だけから決める（リグ移動量には連動させない＝キャラを動かしても頭上での大きさは不変）。
+    // 画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
     const refV = 32 * Math.PI / 180;
     const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
-    const fitD = baseDist + Math.hypot(viewOffX, viewOffZ); // リグをずらした分も含めて四方向カメラが全部入る距離
-    const distT = Math.max(fitD * 1.15 / Math.tan(refV / 2), fitD * 1.15 / Math.tan(refH / 2));
+    const distT = Math.max(camDist * 1.15 / Math.tan(refV / 2), camDist * 1.15 / Math.tan(refH / 2));
     const topVfov = viewTopFov * Math.PI / 180;
     h.camera.fov = viewTopFov;
     h.visH = 2 * distT * Math.tan(topVfov / 2);
@@ -3025,8 +3078,9 @@ function holoApplyCamera(){
     h.camera.lookAt(viewOffX, 0, viewOffZ);
   } else {
     h.camera.up.set(0, 1, 0);
-    const d = dirsAll[holoPosition] || dirsAll.front;
-    h.camera.position.set(d[0]*dist + viewOffX, anchorY, d[2]*dist + viewOffZ);
+    const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
+    const d = dirs[holoPosition] || dirs.front;
+    h.camera.position.set(d[0]*camDist + viewOffX, anchorY, d[2]*camDist + viewOffZ);
     h.camera.lookAt(viewOffX, anchorY, viewOffZ);
   }
   h.camera.updateProjectionMatrix();
@@ -3272,7 +3326,7 @@ function handleHoloState(){
     // 視点（回転・ズーム）の同期：他端末の操作を反映する（自分が操作中は除く）
     if(s.view && s.viewBy !== deviceId && !holoDragging){
       viewRotY = typeof s.view.rotY === "number" ? s.view.rotY : 0;
-      viewZoom = typeof s.view.zoom === "number" ? s.view.zoom : 1;
+      viewCamDist = typeof s.view.camDist === "number" ? Math.min(12, Math.max(0, s.view.camDist)) : 0;
       if(typeof s.view.pan === "number") viewPan = Math.min(1, Math.max(0, s.view.pan));
       viewOffX = typeof s.view.offX === "number" ? s.view.offX : 0;
       viewOffZ = typeof s.view.offZ === "number" ? s.view.offZ : 0;
@@ -3306,7 +3360,7 @@ function holoScheduleViewWrite(){
     if(!fb || !user) return;
     try{
       const { fsM } = fb; const r = refs();
-      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, zoom: viewZoom, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: viewFov, topFov: viewTopFov, scale: viewScale }, viewBy: deviceId }, { merge:true });
+      await fsM.setDoc(r.holoStateDoc, { view:{ rotY: viewRotY, camDist: viewCamDist, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: viewFov, topFov: viewTopFov, scale: viewScale }, viewBy: deviceId }, { merge:true });
     }catch(_){}
   }, 180);
 }
@@ -3314,7 +3368,16 @@ function holoScheduleViewWrite(){
 /* 画角スライダー（表示画面下部）：全カメラの画角を一斉に変える（同期される） */
 let holoFovSliding = false;
 let holoSizeSliding = false;
+let holoDistSliding = false;
+function holoAutoCamDist(){
+  return H && H.height > 0 ? (H.height * 1.08) / Math.tan(16 * Math.PI / 180) : 6;
+}
 function holoSyncFovSlider(){
+  const ds = $("holoDistSlider");
+  const effDist = viewCamDist > 0 ? viewCamDist : holoAutoCamDist();
+  if(ds && !holoDistSliding) ds.value = String(Math.min(12, Math.max(2, effDist)));
+  const dv = $("holoDistVal");
+  if(dv) dv.textContent = effDist.toFixed(1) + "m" + (viewCamDist > 0 ? "" : " 自動");
   const sl = $("holoFovSlider");
   if(sl && !holoFovSliding) sl.value = String(Math.round(viewFov));
   const v = $("holoFovVal");
@@ -3324,6 +3387,13 @@ function holoSyncFovSlider(){
   const sv = $("holoSizeVal");
   if(sv) sv.textContent = "×" + parseFloat((viewScale || 1).toFixed(2));
 }
+$("holoDistSlider").addEventListener("input", (e)=>{
+  viewCamDist = Math.min(12, Math.max(2, Number(e.target.value) || 6));
+  viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  holoSyncFovSlider();
+});
+$("holoDistSlider").addEventListener("pointerdown", ()=>{ holoDistSliding = true; });
+window.addEventListener("pointerup", ()=>{ holoDistSliding = false; });
 $("holoFovSlider").addEventListener("input", (e)=>{
   viewFov = Math.min(100, Math.max(20, Number(e.target.value) || 32));
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
@@ -3339,7 +3409,7 @@ $("holoSizeSlider").addEventListener("input", (e)=>{
 $("holoSizeSlider").addEventListener("pointerdown", ()=>{ holoSizeSliding = true; });
 window.addEventListener("pointerup", ()=>{ holoSizeSliding = false; });
 function holoResetView(){
-  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopFov = 32; viewScale = 1;
+  viewRotY = 0; viewCamDist = 0; viewFov = 32; viewTopFov = 32; viewScale = 1;
   viewPan = holoAnchor === "head" ? 1 : 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
@@ -3352,7 +3422,7 @@ function holoAttachGestures(el){
   let downAt = 0, downX = 0, downY = 0;
   let tapTimer = 0, lastTapAt = 0;
   // 頭上表示専用：頂点スワイプ＝画角変更、カメラインジスワイプ＝全カメラ一斉ドリー
-  let gMode = null, gStartX = 0, gStartY = 0, gStartFov = 32, gStartZoom = 1;
+  let gMode = null, gStartX = 0, gStartY = 0, gStartFov = 32, gStartCamDist = 6;
   function holoHitTop(ex, ey){
     if(!H || !H.camMarkers || holoPosition !== "top") return null;
     const rect = el.getBoundingClientRect();
@@ -3371,7 +3441,7 @@ function holoAttachGestures(el){
     if(pointers.size === 0){
       downAt = Date.now(); downX = e.clientX; downY = e.clientY;
       gMode = holoHitTop(e.clientX, e.clientY);
-      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartZoom = viewZoom;
+      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartCamDist = viewCamDist > 0 ? viewCamDist : holoAutoCamDist();
     }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 2){
@@ -3390,8 +3460,8 @@ function holoAttachGestures(el){
       // ドラッグし始めたら、保留中のタップ（次モーション）は取り消す
       if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
       if(gMode === "dolly"){
-        // カメラ印を上下にスワイプ：五方向のカメラが原点に向かって一斉に接近・離散する（上が接近）
-        viewZoom = Math.min(3, Math.max(0.4, gStartZoom * Math.exp(-(e.clientY - gStartY) * 0.005)));
+        // カメラ印を上下にスワイプ：四方向のカメラが一斉に接近・離散する（上が接近）＝カメラ距離の変更
+        viewCamDist = Math.min(12, Math.max(2, gStartCamDist * Math.exp((e.clientY - gStartY) * 0.005)));
         viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
         return;
       }
@@ -3399,7 +3469,7 @@ function holoAttachGestures(el){
         // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
         const pxH = el.clientHeight || window.innerHeight;
         const scale = (H.visH || H.height * 2) / pxH;
-        const lim = Math.max(H.height * 3, (H.curDist || 0) * 1.35); // カメラより手前にも置けるよう、実際のカメラ距離より大きく取る
+        const lim = (H.curDist || 0) * 1.05; // 頭上ではキャラが画面外へ出ない範囲に制限する
         viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
         viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * scale));
         viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
@@ -3425,7 +3495,9 @@ function holoAttachGestures(el){
           if(holoPosition === "top"){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
-            viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
+            // 側面ピンチ＝カメラ距離（広げる＝寄る）
+            const curD = viewCamDist > 0 ? viewCamDist : holoAutoCamDist();
+            viewCamDist = Math.min(12, Math.max(2, curD * (lastDist / d)));
           }
           viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
         } else if((holoPosition === "front" || holoPosition === "top") && H && H.height > 0){
@@ -3548,7 +3620,7 @@ $("holoBtn").addEventListener("click", async ()=>{
   if(!vrmaEntries.length) await loadVrmaList();
   const first = vrmaEntries.length ? vrmaEntries[Math.floor(Math.random() * vrmaEntries.length)].file : "";
   const model = holoModel || (vrmEntries.some(e=>e.file === "AliciaSolid.vrm") ? "AliciaSolid.vrm" : (vrmEntries[0] ? vrmEntries[0].file : "AliciaSolid.vrm"));
-  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopFov = 32; viewScale = 1;
+  viewRotY = 0; viewFov = 32; viewTopFov = 32; viewScale = 1; // カメラ距離 (viewCamDist) も位置と同様に保持する
   // キャラクター位置（viewOffX / viewOffZ）は前回終了時のまま保持する（保存済みの状態があればそれを優先）
   if(holoState && holoState.view){
     if(typeof holoState.view.offX === "number") viewOffX = holoState.view.offX;
@@ -3561,7 +3633,7 @@ $("holoBtn").addEventListener("click", async ()=>{
     anchor: holoAnchor,
     motion: first ? { name: first, startedAtMs: nowSrv(), seq: 1 } : null,
     prep: null,
-    view: { rotY: 0, zoom: 1, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: 32, topFov: 32, scale: 1 },
+    view: { rotY: 0, camDist: viewCamDist, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: 32, topFov: 32, scale: 1 },
     viewBy: deviceId,
     startedBy: deviceName || "端末",
     updatedAt: fsM.serverTimestamp()
