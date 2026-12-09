@@ -8,7 +8,7 @@
   html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden;touch-action:none}
   #wrap{position:fixed;inset:0;touch-action:none}
   canvas{display:block;width:100%;height:100%;touch-action:none}
-  #status{position:fixed;left:12px;bottom:56px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
+  #status{position:fixed;left:12px;bottom:140px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
   #fovBar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:5;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid #2b3a5f;border-radius:18px;padding:8px 14px;color:#9fb3c8;font:13px sans-serif}
   #fovBar .fov-row{display:flex;align-items:center;gap:10px}
   #fovBar .fov-row>span:first-child{width:3.4em;flex:none}
@@ -28,6 +28,11 @@
 <div id="wrap"></div>
 <div id="status">読み込み中…</div>
 <div id="fovBar">
+  <div class="fov-row">
+    <span>距離</span>
+    <input type="range" id="distSlider" min="2" max="12" step="0.1" value="6">
+    <span id="distVal">6.0m</span>
+  </div>
   <div class="fov-row">
     <span>画角</span>
     <input type="range" id="fovSlider" min="20" max="100" step="1" value="32">
@@ -53,7 +58,7 @@ let offsetMs = 0;
 function nowSrv(){ return Date.now() + offsetMs; }
 
 let THREE, H = null, loadSeq = 0;
-let viewRotY = 0, viewZoom = 1, viewPan = 0, viewDirty = false, viewTimer = 0, dragging = false;
+let viewRotY = 0, viewCamDist = 0, viewPan = 0, viewDirty = false, viewTimer = 0, dragging = false;
 let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される。画面下部のスライダーで変更）
 let viewTopFov = 32; // 頭上カメラ専用の画角（度、同期される。頭上表示でのピンチで変更。側面カメラの画角スライダーとは別）
 let viewScale = 1; // キャラクターの大きさ（モデルの拡大率、同期される。表示画面下部のサイズスライダーで変更）
@@ -79,7 +84,7 @@ async function ensureEngine(){
   scene.add(new THREE.AmbientLight(0xffffff, 1.6));
   const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 4, 3); scene.add(key);
   const fill = new THREE.DirectionalLight(0xaac4ff, 1.0); fill.position.set(-3, 2, -3); scene.add(fill);
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 500);
   // 頭上表示用：四方向カメラのマーカー（キャラとの位置関係の確認用。頭上表示のときだけ見える）
   // 各カメラは「位置の丸印＋キャラ方向を向いた扇形（画角）」で表す。扇形の幾何は画角が変わったら作り直す。
   const camMarkers = (()=>{
@@ -131,50 +136,43 @@ function applyCamera(){
   const anchorY = viewPan * h.height;
   const vfov = viewFov * Math.PI / 180;
   h.camera.fov = viewFov;
-  let baseDist = (h.height * 1.08) / Math.tan(vfov / 2);
-  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * h.camera.aspect);
-  baseDist = Math.max(baseDist, (h.height * 0.45) / Math.tan(hfov / 2));
-  baseDist /= viewZoom;
-  // リグ移動量のうち視線方向の成分を距離から差し引く。カメラからキャラまでの奥行きが常に基準距離に保たれるので、
-  // 画角を変えても（基準距離が変わっても）キャラクターの画面上の位置と大きさは変わらない
-  const dirsAll = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
-  const distFor = (d)=> Math.max(0.3, baseDist - (viewOffX * d[0] + viewOffZ * d[2]));
+  // カメラ距離は距離スライダーで指定する（全側面カメラ共通）。画角はレンズだけに効き、カメラ位置は変えない。
+  // 距離が未指定 (0) のときは、モデル全長が画角32°でちょうど収まる距離を自動で使う
+  const camDist = viewCamDist > 0 ? viewCamDist : (h.height * 1.08) / Math.tan(16 * Math.PI / 180);
   const myPos = (S && S.position) || "front";
-  const dist = myPos === "top" ? baseDist : distFor(dirsAll[myPos] || dirsAll.front);
-  h.visH = 2 * baseDist * Math.tan(vfov / 2);
-  // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（距離 dist）に置き、
-  // カメラ移動量ぶんキャラからずれて表示されるので、位置関係と画角がそのまま確認できる
+  h.visH = 2 * camDist * Math.tan(vfov / 2);
+  // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（リグ中心から距離 camDist）に置くので、
+  // 四方向とも同じ距離・同じ画角でそろう
   if(h.camMarkers){
     const cm = h.camMarkers, g = cm.group;
     g.visible = (S && S.position) === "top";
     if(g.visible){
-      const sc = Math.max(0.7, h.height / 1.6);
+      const r = camDist, sc = Math.max(0.7, h.height / 1.6);
       g.position.set(viewOffX, 0, viewOffZ);
       const half = Math.atan(Math.tan(vfov / 2) * h.camera.aspect); // 水平画角の半分
       if(Math.abs(half - cm.half) > 0.005){
         cm.half = half;
         for(const c of [cm.front, cm.back, cm.right, cm.left]){ c.fan.geometry.dispose(); c.fan.geometry = cm.fanGeo(half); }
       }
-      const place = (c, d, rotY)=>{
-        const r = distFor(d); // その方向の実際のカメラ距離（マーカーは実際のカメラ位置に置く）
-        c.g.position.set(d[0] * r, 0, d[2] * r); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
+      const place = (c, x, z, rotY)=>{
+        c.g.position.set(x, 0, z); c.g.rotation.y = rotY; c.fan.scale.set(r, 1, r); c.dot.scale.setScalar(sc);
       };
-      place(cm.front, dirsAll.front, 0);
-      place(cm.back, dirsAll.back, Math.PI);
-      place(cm.right, dirsAll.right, Math.PI / 2);
-      place(cm.left, dirsAll.left, -Math.PI / 2);
-      cm.ring.scale.set(baseDist, 1, baseDist);
+      place(cm.front, 0, r, 0);
+      place(cm.back, 0, -r, Math.PI);
+      place(cm.right, r, 0, Math.PI / 2);
+      place(cm.left, -r, 0, -Math.PI / 2);
+      cm.ring.scale.set(r, 1, r);
     }
   }
-  h.curDist = dist;
+  h.curDist = camDist;
   syncFovSlider();
   if(S && S.position === "top"){
-    // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする
-    // 頭上カメラの距離は基準画角32°で固定し、画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
+    // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする。
+    // 頭上カメラの距離は側面カメラ距離だけから決める（リグ移動量には連動させない＝キャラを動かしても頭上での大きさは不変）。
+    // 画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
     const refV = 32 * Math.PI / 180;
     const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
-    const fitD = baseDist + Math.hypot(viewOffX, viewOffZ); // リグをずらした分も含めて四方向カメラが全部入る距離
-    const distT = Math.max(fitD * 1.15 / Math.tan(refV / 2), fitD * 1.15 / Math.tan(refH / 2));
+    const distT = Math.max(camDist * 1.15 / Math.tan(refV / 2), camDist * 1.15 / Math.tan(refH / 2));
     const topVfov = viewTopFov * Math.PI / 180;
     h.camera.fov = viewTopFov;
     h.visH = 2 * distT * Math.tan(topVfov / 2);
@@ -183,8 +181,9 @@ function applyCamera(){
     h.camera.lookAt(viewOffX, 0, viewOffZ);
   } else {
     h.camera.up.set(0, 1, 0);
-    const d = dirsAll[myPos] || dirsAll.front;
-    h.camera.position.set(d[0]*dist + viewOffX, anchorY, d[2]*dist + viewOffZ);
+    const dirs = { front:[0,0,1], back:[0,0,-1], right:[1,0,0], left:[-1,0,0] };
+    const d = dirs[myPos] || dirs.front;
+    h.camera.position.set(d[0]*camDist + viewOffX, anchorY, d[2]*camDist + viewOffZ);
     h.camera.lookAt(viewOffX, anchorY, viewOffZ);
   }
   h.camera.updateProjectionMatrix();
@@ -375,14 +374,23 @@ function scheduleViewWrite(){
     viewTimer = 0;
     if(!viewDirty) return;
     viewDirty = false;
-    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, zoom:viewZoom, pan:viewPan, offX:viewOffX, offZ:viewOffZ, fov:viewFov, topFov:viewTopFov, scale:viewScale })); }catch(_){}
+    try{ window.AndroidHolo && window.AndroidHolo.writeView(JSON.stringify({ rotY:viewRotY, camDist:viewCamDist, pan:viewPan, offX:viewOffX, offZ:viewOffZ, fov:viewFov, topFov:viewTopFov, scale:viewScale })); }catch(_){}
   }, 180);
 }
 /* ダブルタップ：カメラ位置・方向・ズームを初期化する（全端末へ同期される） */
 /* 画角スライダー（画面下部）：全カメラの画角を一斉に変える（同期される） */
 let fovSliding = false;
 let sizeSliding = false;
+let distSliding = false;
+function autoCamDist(){
+  return H && H.height > 0 ? (H.height * 1.08) / Math.tan(16 * Math.PI / 180) : 6;
+}
 function syncFovSlider(){
+  const ds = document.getElementById("distSlider");
+  const effDist = viewCamDist > 0 ? viewCamDist : autoCamDist();
+  if(ds && !distSliding) ds.value = String(Math.min(12, Math.max(2, effDist)));
+  const dv = document.getElementById("distVal");
+  if(dv) dv.textContent = effDist.toFixed(1) + "m" + (viewCamDist > 0 ? "" : " 自動");
   const sl = document.getElementById("fovSlider");
   if(sl && !fovSliding) sl.value = String(Math.round(viewFov));
   const v = document.getElementById("fovVal");
@@ -392,6 +400,13 @@ function syncFovSlider(){
   const sv = document.getElementById("sizeVal");
   if(sv) sv.textContent = "×" + parseFloat((viewScale || 1).toFixed(2));
 }
+document.getElementById("distSlider").addEventListener("input", (e)=>{
+  viewCamDist = Math.min(12, Math.max(2, Number(e.target.value) || 6));
+  viewDirty = true; applyTransform(); scheduleViewWrite();
+  syncFovSlider();
+});
+document.getElementById("distSlider").addEventListener("pointerdown", ()=>{ distSliding = true; });
+window.addEventListener("pointerup", ()=>{ distSliding = false; });
 document.getElementById("fovSlider").addEventListener("input", (e)=>{
   viewFov = Math.min(100, Math.max(20, Number(e.target.value) || 32));
   viewDirty = true; applyTransform(); scheduleViewWrite();
@@ -407,7 +422,7 @@ document.getElementById("sizeSlider").addEventListener("input", (e)=>{
 document.getElementById("sizeSlider").addEventListener("pointerdown", ()=>{ sizeSliding = true; });
 window.addEventListener("pointerup", ()=>{ sizeSliding = false; });
 function resetView(){
-  viewRotY = 0; viewZoom = 1; viewFov = 32; viewTopFov = 32; viewScale = 1;
+  viewRotY = 0; viewCamDist = 0; viewFov = 32; viewTopFov = 32; viewScale = 1;
   viewPan = (S && S.anchor === "head") ? 1 : 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; applyTransform(); scheduleViewWrite();
@@ -420,7 +435,7 @@ function attachGestures(el){
   let downAt = 0, downX = 0, downY = 0;
   let tapTimer = 0, lastTapAt = 0;
   // 頭上表示専用：頂点スワイプ＝画角変更、カメラインジスワイプ＝全カメラ一斉ドリー
-  let gMode = null, gStartX = 0, gStartY = 0, gStartFov = 32, gStartZoom = 1;
+  let gMode = null, gStartX = 0, gStartY = 0, gStartFov = 32, gStartCamDist = 6;
   function hitTop(ex, ey){
     if(!H || !H.camMarkers || !(S && S.position === "top")) return null;
     const rect = el.getBoundingClientRect();
@@ -439,7 +454,7 @@ function attachGestures(el){
     if(pointers.size === 0){
       downAt = Date.now(); downX = e.clientX; downY = e.clientY;
       gMode = hitTop(e.clientX, e.clientY);
-      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartZoom = viewZoom;
+      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartCamDist = viewCamDist > 0 ? viewCamDist : autoCamDist();
     }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 2){
@@ -457,8 +472,8 @@ function attachGestures(el){
     if(pointers.size === 1){
       if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
       if(gMode === "dolly"){
-        // カメラ印を上下にスワイプ：五方向のカメラが原点に向かって一斉に接近・離散する（上が接近）
-        viewZoom = Math.min(3, Math.max(0.4, gStartZoom * Math.exp(-(e.clientY - gStartY) * 0.005)));
+        // カメラ印を上下にスワイプ：四方向のカメラが一斉に接近・離散する（上が接近）＝カメラ距離の変更
+        viewCamDist = Math.min(12, Math.max(2, gStartCamDist * Math.exp((e.clientY - gStartY) * 0.005)));
         viewDirty = true; applyTransform(); scheduleViewWrite();
         return;
       }
@@ -466,7 +481,7 @@ function attachGestures(el){
         // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
         const pxH = el.clientHeight || window.innerHeight;
         const scale = (H.visH || H.height * 2) / pxH;
-        const lim = Math.max(H.height * 3, (H.curDist || 0) * 1.35); // カメラより手前にも置けるよう、実際のカメラ距離より大きく取る
+        const lim = (H.curDist || 0) * 1.05; // 頭上ではキャラが画面外へ出ない範囲に制限する
         viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
         viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * scale));
         viewDirty = true; applyTransform(); scheduleViewWrite();
@@ -491,7 +506,9 @@ function attachGestures(el){
           if(S && S.position === "top"){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
-            viewZoom = Math.min(3, Math.max(0.4, viewZoom * (d / lastDist)));
+            // 側面ピンチ＝カメラ距離（広げる＝寄る）
+            const curD = viewCamDist > 0 ? viewCamDist : autoCamDist();
+            viewCamDist = Math.min(12, Math.max(2, curD * (lastDist / d)));
           }
           viewDirty = true; applyTransform(); scheduleViewWrite();
         } else if(S && (S.position === "front" || S.position === "top") && H && H.height > 0){
@@ -540,7 +557,7 @@ window.HoloApp = {
       if(!h.clock.running) h.clock.start();
       if(S.applyView && S.view && !dragging){
         if(typeof S.view.rotY === "number") viewRotY = S.view.rotY;
-        if(typeof S.view.zoom === "number") viewZoom = S.view.zoom;
+        if(typeof S.view.camDist === "number") viewCamDist = Math.min(12, Math.max(0, S.view.camDist));
         if(typeof S.view.pan === "number") viewPan = Math.min(1, Math.max(0, S.view.pan));
         viewOffX = typeof S.view.offX === "number" ? S.view.offX : 0;
         viewOffZ = typeof S.view.offZ === "number" ? S.view.offZ : 0;

@@ -1,6 +1,8 @@
 package com.pluteus.syncalarm
 
+import android.content.Intent
 import android.graphics.Typeface
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -11,8 +13,13 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.SetOptions
 import com.pluteus.syncalarm.databinding.ActivityStorageBinding
 import java.io.File
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 /**
  * ストレージ画面：この端末にダウンロード済みのファイル（曲・モデル・モーション）を
@@ -35,6 +42,131 @@ class StorageActivity : AppCompatActivity() {
 
     private val items = mutableListOf<Item>()
     private val selected = mutableSetOf<String>() // キー = kind + "|" + name
+
+    // ファイル名タップのプレビュー再生用
+    private var previewPlayer: MediaPlayer? = null
+    private var previewingName: String = ""
+
+    override fun onDestroy() {
+        stopPreview()
+        super.onDestroy()
+    }
+
+    private fun stopPreview() {
+        try { previewPlayer?.stop() } catch (e: Exception) { }
+        try { previewPlayer?.release() } catch (e: Exception) { }
+        previewPlayer = null
+        previewingName = ""
+    }
+
+    private fun previewBgm(item: Item) {
+        if (previewingName == item.name) {
+            stopPreview()
+            binding.storageStatus.text = "プレビューを停止しました（鳴動曲: " + item.name + "）"
+            return
+        }
+        stopPreview()
+        try {
+            val mp = MediaPlayer()
+            mp.setDataSource(item.file.absolutePath)
+            mp.setOnCompletionListener { stopPreview() }
+            mp.prepare()
+            mp.start()
+            previewPlayer = mp
+            previewingName = item.name
+        } catch (e: Exception) {
+            binding.storageStatus.text = "プレビュー再生に失敗しました: " + item.name
+        }
+    }
+
+    /** ファイル名タップ：曲＝プレビュー再生＋鳴動曲にセット／モデル＝キャラ変更／モーション＝モーション変更 */
+    private fun tapItem(item: Item) {
+        val uid = Repo.uid()
+        when (item.kind) {
+            "bgm" -> {
+                if (uid != null) {
+                    val value = if (item.local) "local:" + item.name else item.name
+                    lifecycleScope.launch {
+                        try {
+                            Repo.settingsDoc(uid)?.set(
+                                mapOf(
+                                    "trackName" to value,
+                                    "trackUpdatedBy" to Prefs.deviceName(this@StorageActivity),
+                                    "trackUpdatedAt" to FieldValue.serverTimestamp()
+                                ),
+                                SetOptions.merge()
+                            )?.await()
+                        } catch (e: Exception) { }
+                    }
+                }
+                previewBgm(item)
+                if (previewingName == item.name) {
+                    binding.storageStatus.text = "鳴動曲にセットしました（プレビュー再生中。もう一度タップで停止）: " + item.name
+                }
+            }
+            "vrm" -> {
+                if (uid == null) return
+                lifecycleScope.launch {
+                    try {
+                        Repo.writeHoloSettings(uid, mapOf("holoModel" to item.name), Prefs.deviceName(this@StorageActivity))
+                        val data = Repo.holoDoc(uid)?.get()?.await()?.data
+                        if (data?.get("active") == true) {
+                            Repo.holoDoc(uid)?.set(mapOf("model" to item.name, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())?.await()
+                        }
+                        binding.storageStatus.text = "モデルを変更しました: " + item.name
+                    } catch (e: Exception) {
+                        binding.storageStatus.text = "モデル変更に失敗しました: " + item.name
+                    }
+                }
+            }
+            "vrma" -> {
+                if (uid == null) return
+                lifecycleScope.launch {
+                    try {
+                        val doc = Repo.holoDoc(uid) ?: return@launch
+                        val data = doc.get().await().data
+                        val curSeq = ((data?.get("motion") as? Map<*, *>)?.get("seq") as? Number)?.toLong() ?: 0L
+                        if (data?.get("active") == true) {
+                            doc.set(
+                                mapOf(
+                                    "motion" to mapOf("name" to item.name, "startedAtMs" to (System.currentTimeMillis() + 300), "seq" to (curSeq + 1)),
+                                    "prep" to null,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                ),
+                                SetOptions.merge()
+                            ).await()
+                            binding.storageStatus.text = "モーションを変更しました: " + item.name
+                        } else {
+                            val (model, anchor) = Repo.fetchHoloSettings(uid)
+                            val pan = if (anchor == "head") 1.0 else 0.0
+                            val curView = data?.get("view") as? Map<*, *>
+                            val offX = (curView?.get("offX") as? Number)?.toDouble() ?: 0.0
+                            val offZ = (curView?.get("offZ") as? Number)?.toDouble() ?: 0.0
+                            val camDist = (curView?.get("camDist") as? Number)?.toDouble() ?: 0.0
+                            doc.set(
+                                mapOf(
+                                    "active" to true,
+                                    "model" to (model ?: "AliciaSolid.vrm"),
+                                    "anchor" to (anchor ?: "feet"),
+                                    "motion" to mapOf("name" to item.name, "startedAtMs" to (System.currentTimeMillis() + 300), "seq" to 1L),
+                                    "prep" to null,
+                                    "view" to mapOf("rotY" to 0.0, "camDist" to camDist, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to 32.0, "scale" to 1.0),
+                                    "viewBy" to Prefs.deviceId(this@StorageActivity),
+                                    "startedBy" to Prefs.deviceName(this@StorageActivity),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                ),
+                                SetOptions.merge()
+                            ).await()
+                            binding.storageStatus.text = "モーションを変更して表示を開始しました: " + item.name
+                            startActivity(Intent(this@StorageActivity, HoloActivity::class.java))
+                        }
+                    } catch (e: Exception) {
+                        binding.storageStatus.text = "モーション変更に失敗しました: " + item.name
+                    }
+                }
+            }
+        }
+    }
 
     private fun keyOf(kind: String, name: String) = "$kind|$name"
 
@@ -147,6 +279,7 @@ class StorageActivity : AppCompatActivity() {
             textSize = 13.5f
             isSingleLine = true
             setTextColor(ContextCompat.getColor(this@StorageActivity, R.color.text))
+            setOnClickListener { tapItem(item) }
         }
         scroll.addView(nm)
         row.addView(scroll)
