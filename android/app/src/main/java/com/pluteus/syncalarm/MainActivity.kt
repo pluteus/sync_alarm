@@ -258,8 +258,8 @@ class MainActivity : AppCompatActivity() {
     private fun startHologram() {
         val uid = Repo.uid() ?: return
         lifecycleScope.launch {
-            val (model, anchor, flip) = Repo.fetchHoloSettings(uid)
-            val pan = if (anchor == "head") 1.0 else 0.0
+            val (model, _, flip) = Repo.fetchHoloSettings(uid)
+            val pan = 0.0
             // キャラクター位置（offX / offZ）は前回終了時のまま保持する（現在の保存値を読み直して書き戻す）
             val curView = try {
                 Repo.holoDoc(uid)?.get()?.await()?.get("view") as? Map<*, *>
@@ -273,7 +273,6 @@ class MainActivity : AppCompatActivity() {
                 mapOf(
                     "active" to true,
                     "model" to (model ?: "AliciaSolid.vrm"),
-                    "anchor" to (anchor ?: "feet"),
                     "flip" to flip,
                     "motion" to null,
                     "prep" to null,
@@ -874,9 +873,6 @@ class MainActivity : AppCompatActivity() {
         dlg.autostartBtn.text = if (Prefs.lang(this) == "en") "Autostart / background permission (maker settings)" else "自動起動・バックグラウンド許可（メーカー設定）"
         val en = Prefs.lang(this) == "en"
         dlg.tabHoloBtn.text = if (en) "Holo" else "ホロ"
-        dlg.holoAnchorLabel.text = if (en) "Head/feet anchor (synced)" else "頭足配置（全端末で同期）"
-        dlg.holoAnchorFeetBtn.text = if (en) "Feet center" else "足が中心"
-        dlg.holoAnchorHeadBtn.text = if (en) "Head center" else "頭が中心"
         dlg.holoFlipLabel.text = if (en) "Vertical flip for pyramid (synced)" else "頭足反転（ピラミッド投影用・全端末で同期）"
         dlg.holoPosLabel.text = if (en) "This device's position" else "端末の平面配置位置（この端末のみ）"
         dlg.holoPosFrontBtn.text = if (en) "Front" else "正面"
@@ -1012,13 +1008,10 @@ class MainActivity : AppCompatActivity() {
         }
         applyDialogLang(dlg)
         // ホログラム設定（モデル・頭足配置は全端末で同期、配置位置はこの端末のみ）
-        var holoAnchorCur = "feet"
         var holoModelCur = ""
         var holoFlipCur = false
         fun refreshHolo() {
             val en = Prefs.lang(this) == "en"
-            dlg.holoAnchorFeetBtn.alpha = if (holoAnchorCur == "head") 0.55f else 1f
-            dlg.holoAnchorHeadBtn.alpha = if (holoAnchorCur == "head") 1f else 0.55f
             dlg.holoFlipBtn.text = (if (en) "Vertical flip: " else "上下反転：") + if (holoFlipCur) "ON" else "OFF"
             dlg.holoFlipBtn.alpha = if (holoFlipCur) 1f else 0.55f
             val pos = Prefs.holoPosition(this)
@@ -1037,23 +1030,12 @@ class MainActivity : AppCompatActivity() {
         val holoUid = Repo.uid()
         if (holoUid != null) {
             lifecycleScope.launch {
-                val (m, a, f) = Repo.fetchHoloSettings(holoUid)
+                val (m, _, f) = Repo.fetchHoloSettings(holoUid)
                 holoModelCur = m ?: ""
-                holoAnchorCur = if (a == "head") "head" else "feet"
                 holoFlipCur = f
                 refreshHolo()
             }
         }
-        fun writeAnchor(anchor: String) {
-            holoAnchorCur = anchor
-            refreshHolo()
-            val u = Repo.uid() ?: return
-            lifecycleScope.launch {
-                Repo.writeHoloSettings(u, mapOf("holoAnchor" to anchor), Prefs.deviceName(this@MainActivity))
-            }
-        }
-        dlg.holoAnchorFeetBtn.setOnClickListener { writeAnchor("feet") }
-        dlg.holoAnchorHeadBtn.setOnClickListener { writeAnchor("head") }
         dlg.holoFlipBtn.setOnClickListener {
             holoFlipCur = !holoFlipCur
             refreshHolo()

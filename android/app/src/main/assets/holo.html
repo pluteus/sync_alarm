@@ -428,7 +428,7 @@ document.getElementById("sizeSlider").addEventListener("pointerdown", ()=>{ size
 window.addEventListener("pointerup", ()=>{ sizeSliding = false; });
 function resetView(){
   viewRotY = 0; viewCamDist = 0; viewFov = 32; viewTopFov = 32; viewScale = 1;
-  viewPan = (S && S.anchor === "head") ? 1 : 0;
+  viewPan = 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; applyTransform(); scheduleViewWrite();
   setStatus("カメラを初期化しました");
@@ -511,9 +511,8 @@ function attachGestures(el){
           if(S && S.position === "top"){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
-            // 側面ピンチ＝カメラ距離（広げる＝寄る）
-            const curD = effCamDist();
-            viewCamDist = Math.min(12, Math.max(2, curD * (lastDist / d)));
+            // 側面ピンチ＝キャラクターのリサイズ（広げる＝大きく。カメラ位置・画角には影響しない）
+            viewScale = Math.min(3, Math.max(0.4, viewScale * (d / lastDist)));
           }
           viewDirty = true; applyTransform(); scheduleViewWrite();
         } else if(S && (S.position === "front" || S.position === "top") && H && H.height > 0){
@@ -558,6 +557,9 @@ window.HoloApp = {
     try{ S = JSON.parse(json); }catch(_){ return; }
     if(typeof S.offsetMs === "number") offsetMs = S.offsetMs;
     if(typeof S.flip === "boolean" && S.flip !== holoFlip){ holoFlip = S.flip; applyFlip(); }
+    // 距離・画角・サイズのスライダーは頭上表示のときだけ表示する
+    const fb = document.getElementById("fovBar");
+    if(fb) fb.style.display = S.position === "top" ? "" : "none";
     (async ()=>{
       const h = await ensureEngine();
       if(!h.clock.running) h.clock.start();

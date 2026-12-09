@@ -358,36 +358,6 @@
                 android:visibility="gone">
 
                 <TextView
-                    android:id="@+id/holoAnchorLabel"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="頭足配置（全端末で同期）"
-                    android:textColor="@color/muted"
-                    android:textSize="12.5sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/holoAnchorFeetBtn"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:minWidth="0dp"
-                        android:text="足が中心" />
-
-                    <Button
-                        android:id="@+id/holoAnchorHeadBtn"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:minWidth="0dp"
-                        android:text="頭が中心" />
-                </LinearLayout>
-
-                <TextView
                     android:id="@+id/holoFlipLabel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

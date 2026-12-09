@@ -86,22 +86,6 @@ class HoloActivity : AppCompatActivity() {
             }
             finish()
         }
-        val posButtons = listOf(
-            binding.posFront to "front",
-            binding.posBack to "back",
-            binding.posRight to "right",
-            binding.posLeft to "left",
-            binding.posTop to "top"
-        )
-        for ((btn, pos) in posButtons) {
-            btn.setOnClickListener {
-                Prefs.setHoloPosition(this, pos)
-                updatePosButtons()
-                pushState()
-            }
-        }
-        updatePosButtons()
-
         val uid = Repo.uid()
         if (uid == null) {
             finish()
@@ -116,20 +100,6 @@ class HoloActivity : AppCompatActivity() {
             }
             latest = data
             pushState()
-        }
-    }
-
-    private fun updatePosButtons() {
-        val cur = Prefs.holoPosition(this)
-        val map = listOf(
-            binding.posFront to "front",
-            binding.posBack to "back",
-            binding.posRight to "right",
-            binding.posLeft to "left",
-            binding.posTop to "top"
-        )
-        for ((btn, pos) in map) {
-            btn.alpha = if (pos == cur) 1.0f else 0.45f
         }
     }
 
@@ -165,7 +135,6 @@ class HoloActivity : AppCompatActivity() {
             v.put("scale", (view["scale"] as? Number)?.toDouble() ?: 1.0)
             json.put("view", v)
         }
-        json.put("anchor", (data["anchor"] as? String) ?: "feet")
         json.put("flip", (data["flip"] as? Boolean) ?: false)
         // 次モーション一斉切替用：準備要求・準備完了・表示中端末
         val prep = data["prep"] as? Map<*, *>
