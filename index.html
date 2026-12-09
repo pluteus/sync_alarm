@@ -2312,8 +2312,8 @@ function schedulerTick(){
         const label = t.label || "タイマー";
         startRing("alarm", label, durationText(t.durationMs), "");
         writeState({ ringing:true, alarmId:t.id, label, timeText:durationText(t.durationMs), startedBy:deviceName||"端末", snoozeUntil:null, test:null, startedAtMs: nowSrv() }).catch(()=>{});
-      } else if(now - t.endsAtMs > 10*60*1000 && !(state && state.ringing && state.alarmId===t.id)){
-        // 鳴り終わって放置されたタイマーは削除せず、開始待ちに戻す
+      } else if(!(state && state.ringing && state.alarmId===t.id) && !(state && state.snoozeUntil && state.snoozeUntil > now && state.alarmId===t.id)){
+        // 鳴動が終わったタイマーは削除せず、設定時間に巻き戻して開始待ちに戻す（再使用しやすくするため）
         const { fsM, db } = fb;
         fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: 0, pausedMs: 0 }).catch(()=>{});
       }
@@ -3034,9 +3034,8 @@ function holoApplyCamera(){
   const anchorY = viewPan * h.height; // 視点の高さ（足元0 … 頭1。上下スワイプで移動）
   const vfov = viewFov * Math.PI / 180;
   h.camera.fov = viewFov;
-  // カメラ距離は距離スライダーで指定する（全側面カメラ共通）。画角はレンズだけに効き、カメラ位置は変えない。
-  // 距離が未指定 (0) のときは、モデル全長が画角32°でちょうど収まる距離を自動で使う
-  const camDist = viewCamDist > 0 ? viewCamDist : (h.height * 1.08) / Math.tan(16 * Math.PI / 180);
+  // カメラ距離は距離スライダーで指定する（全側面カメラ共通）。画角はレンズだけに効き、カメラ位置は変えない
+  const camDist = viewCamDist > 0 ? viewCamDist : 6;
   h.visH = 2 * camDist * Math.tan(vfov / 2); // キャラの平面での見える範囲の高さ（スワイプ換算用）
   // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（リグ中心から距離 camDist）に置くので、
   // 四方向とも同じ距離・同じ画角でそろう
@@ -3065,11 +3064,11 @@ function holoApplyCamera(){
   holoSyncFovSlider();
   if(holoPosition === "top"){
     // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする。
-    // 頭上カメラの距離は側面カメラ距離だけから決める（リグ移動量には連動させない＝キャラを動かしても頭上での大きさは不変）。
-    // 画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
+    // 頭上カメラの距離は固定で、スライダー類の影響を一切受けない。頭上の画角・位置はピンチ操作だけで変える。
+    // 画角そのものは頭上専用の viewTopFov を使う
     const refV = 32 * Math.PI / 180;
     const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
-    const distT = Math.max(camDist * 1.15 / Math.tan(refV / 2), camDist * 1.15 / Math.tan(refH / 2));
+    const distT = Math.max(6 * 1.15 / Math.tan(refV / 2), 6 * 1.15 / Math.tan(refH / 2));
     const topVfov = viewTopFov * Math.PI / 180;
     h.camera.fov = viewTopFov;
     h.visH = 2 * distT * Math.tan(topVfov / 2);
@@ -3369,15 +3368,15 @@ function holoScheduleViewWrite(){
 let holoFovSliding = false;
 let holoSizeSliding = false;
 let holoDistSliding = false;
-function holoAutoCamDist(){
-  return H && H.height > 0 ? (H.height * 1.08) / Math.tan(16 * Math.PI / 180) : 6;
+function holoEffCamDist(){
+  return viewCamDist > 0 ? viewCamDist : 6;
 }
 function holoSyncFovSlider(){
   const ds = $("holoDistSlider");
-  const effDist = viewCamDist > 0 ? viewCamDist : holoAutoCamDist();
+  const effDist = holoEffCamDist();
   if(ds && !holoDistSliding) ds.value = String(Math.min(12, Math.max(2, effDist)));
   const dv = $("holoDistVal");
-  if(dv) dv.textContent = effDist.toFixed(1) + "m" + (viewCamDist > 0 ? "" : " 自動");
+  if(dv) dv.textContent = effDist.toFixed(1) + "m";
   const sl = $("holoFovSlider");
   if(sl && !holoFovSliding) sl.value = String(Math.round(viewFov));
   const v = $("holoFovVal");
@@ -3441,7 +3440,7 @@ function holoAttachGestures(el){
     if(pointers.size === 0){
       downAt = Date.now(); downX = e.clientX; downY = e.clientY;
       gMode = holoHitTop(e.clientX, e.clientY);
-      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartCamDist = viewCamDist > 0 ? viewCamDist : holoAutoCamDist();
+      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartCamDist = holoEffCamDist();
     }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 2){
@@ -3469,7 +3468,7 @@ function holoAttachGestures(el){
         // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
         const pxH = el.clientHeight || window.innerHeight;
         const scale = (H.visH || H.height * 2) / pxH;
-        const lim = (H.curDist || 0) * 1.05; // 頭上ではキャラが画面外へ出ない範囲に制限する
+        const lim = Math.max(1, (H.visH || 0) / 2 * 0.95); // 頭上ではキャラが画面外へ出ない範囲に制限する（頭上カメラの見える範囲から決める）
         viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
         viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * scale));
         viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
@@ -3496,7 +3495,7 @@ function holoAttachGestures(el){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
             // 側面ピンチ＝カメラ距離（広げる＝寄る）
-            const curD = viewCamDist > 0 ? viewCamDist : holoAutoCamDist();
+            const curD = holoEffCamDist();
             viewCamDist = Math.min(12, Math.max(2, curD * (lastDist / d)));
           }
           viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
