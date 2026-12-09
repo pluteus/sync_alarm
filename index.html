@@ -357,11 +357,6 @@
 
     <div id="tabHolo" class="hidden">
     <h3>ホログラム表示</h3>
-    <label>頭足配置（全端末で同期）</label>
-    <div class="row">
-      <button id="holoAnchorFeet">足が中心</button>
-      <button id="holoAnchorHead">頭が中心</button>
-    </div>
     <label>頭足反転（ピラミッド投影用・全端末で同期）</label>
     <div class="row">
       <button id="holoFlipBtn">上下反転：OFF</button>
@@ -486,7 +481,7 @@
     <div class="fov-row">
       <span>距離</span>
       <input type="range" id="holoDistSlider" min="2" max="12" step="0.1" value="3.5">
-      <span id="holoDistVal">6.0m</span>
+      <span id="holoDistVal">3.5m</span>
     </div>
     <div class="fov-row">
       <span>画角</span>
@@ -648,7 +643,6 @@ const VRMA_BASE = "https://pluteus.github.io/man_in_the_mirror/vrma/";
 const VRM_CACHE = "sync-alarm-vrm-v1";
 const VRMA_CACHE = "sync-alarm-vrma-v1";
 let holoModel = localStorage.getItem(LS.holoModel) || "";
-let holoAnchor = localStorage.getItem(LS.holoAnchor) === "head" ? "head" : "feet"; // 全端末で同期
 let holoFlip = localStorage.getItem(LS.holoFlip) === "1"; // 頭足反転（ピラミッド投影用・全端末で同期）
 let holoPosition = localStorage.getItem(LS.holoPos) || "front"; // この端末のみ（front/back/right/left）
 let holoState = null;   // state/holo
@@ -666,7 +660,7 @@ let viewFov = 32; // 垂直画角（度、全カメラ共通・同期される�
 let viewTopFov = 32; // 頭上カメラ専用の画角（度、同期される。頭上表示でのピンチで変更。側面カメラの画角スライダーとは別）
 let viewScale = 1; // キャラクターの大きさ（モデルの拡大率、同期される。表示画面下部のサイズスライダーで変更）
 let viewOffX = 0, viewOffZ = 0; // 全カメラ共通の移動量（頭上から見た平面上のオフセット。正面端末の2本指スワイプで操作）
-let viewPan = holoAnchor === "head" ? 1 : 0; // カメラ視点の上下位置（0=足元 … 1=頭。頭足配置で初期位置が決まる）
+let viewPan = 0; // カメラ視点の上下位置（0=足元 … 1=頭。上下スワイプで移動する）
 
 let holoLoadSeq = 0;
 function vrmUrl(name){ return VRM_BASE + encodeURIComponent(name.normalize("NFC")); }
@@ -1003,7 +997,6 @@ async function storagePlayMotion(name){
   if(!holoState || !holoState.active){
     patch.active = true;
     patch.model = holoModel || "AliciaSolid.vrm";
-    patch.anchor = holoAnchor;
     patch.flip = holoFlip;
     patch.startedBy = deviceName || "端末";
   }
@@ -2484,15 +2477,6 @@ async function onSignedIn(){
       // 端末内ファイルは先に受け取っておく（未アップロードなら監視して自動受信する）
       if(isLocalName(hm)) downloadVrm(hm);
     }
-    const ha = data.holoAnchor;
-    if(typeof ha === "string" && (ha === "feet" || ha === "head") && ha !== holoAnchor){
-      holoAnchor = ha;
-      localStorage.setItem(LS.holoAnchor, ha);
-      renderHoloAnchor();
-renderHoloFlip();
-      viewPan = holoAnchor === "head" ? 1 : 0; // 視点は新しい中心へ戻す
-      holoApplyCamera();
-    }
     const hf = data.holoFlip;
     if(typeof hf === "boolean" && hf !== holoFlip){
       holoFlip = hf;
@@ -2969,10 +2953,6 @@ async function updateHoloModelHint(){
   const ok = await downloadVrm(holoModel);
   h.textContent = ok? "「"+holoModel+"」はこの端末にダウンロード済みです。" : "「"+holoModel+"」のダウンロードに失敗しました。表示時に再試行します。";
 }
-function renderHoloAnchor(){
-  $("holoAnchorFeet").classList.toggle("primary", holoAnchor !== "head");
-  $("holoAnchorHead").classList.toggle("primary", holoAnchor === "head");
-}
 function renderHoloFlip(){
   const b = $("holoFlipBtn");
   if(b){ b.textContent = "上下反転：" + (holoFlip ? "ON" : "OFF"); b.classList.toggle("primary", holoFlip); }
@@ -2981,6 +2961,11 @@ function renderHoloFlip(){
 function holoApplyFlip(){
   const w = $("holoCanvasWrap");
   if(w) w.style.transform = holoFlip ? "scaleY(-1)" : "";
+}
+/* 距離・画角・サイズのスライダーは頭上表示のときだけ表示する */
+function holoApplyBar(){
+  const b = $("holoFovBar");
+  if(b) b.style.display = holoPosition === "top" ? "" : "none";
 }
 async function vrmBlobUrl(name){
   try{
@@ -3317,6 +3302,7 @@ async function holoEnter(){
   }
   holoShowing = true;
   holoApplyFlip();
+  holoApplyBar();
   $("holoOverlay").classList.add("show");
   try{ await document.documentElement.requestFullscreen(); }catch(_){}
   // 表示中端末として登録し、5秒ごとに生存を知らせる（次モーション一斉切替の準備待ち用）
@@ -3440,7 +3426,7 @@ $("holoSizeSlider").addEventListener("pointerdown", ()=>{ holoSizeSliding = true
 window.addEventListener("pointerup", ()=>{ holoSizeSliding = false; });
 function holoResetView(){
   viewRotY = 0; viewCamDist = 0; viewFov = 32; viewTopFov = 32; viewScale = 1;
-  viewPan = holoAnchor === "head" ? 1 : 0;
+  viewPan = 0;
   viewOffX = 0; viewOffZ = 0;
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
   holoSetStatus("カメラを初期化しました");
@@ -3526,9 +3512,8 @@ function holoAttachGestures(el){
           if(holoPosition === "top"){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
-            // 側面ピンチ＝カメラ距離（広げる＝寄る）
-            const curD = holoEffCamDist();
-            viewCamDist = Math.min(12, Math.max(2, curD * (lastDist / d)));
+            // 側面ピンチ＝キャラクターのリサイズ（広げる＝大きく。カメラ位置・画角には影響しない）
+            viewScale = Math.min(3, Math.max(0.4, (viewScale || 1) * (d / lastDist)));
           }
           viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
         } else if((holoPosition === "front" || holoPosition === "top") && H && H.height > 0){
@@ -3623,20 +3608,6 @@ function writeHoloSettings(patch){
   const { fsM } = fb; const r = refs();
   fsM.setDoc(r.settingsDoc, { ...patch, holoUpdatedBy: deviceName || "端末" }, { merge:true }).catch(()=>{});
 }
-$("holoAnchorFeet").addEventListener("click", ()=>{
-  holoAnchor = "feet";
-  localStorage.setItem(LS.holoAnchor, holoAnchor);
-  renderHoloAnchor();
-  viewPan = 0; viewDirty = true; holoApplyCamera(); holoScheduleViewWrite();
-  writeHoloSettings({ holoAnchor: holoAnchor });
-});
-$("holoAnchorHead").addEventListener("click", ()=>{
-  holoAnchor = "head";
-  localStorage.setItem(LS.holoAnchor, holoAnchor);
-  renderHoloAnchor();
-  viewPan = 1; viewDirty = true; holoApplyCamera(); holoScheduleViewWrite();
-  writeHoloSettings({ holoAnchor: holoAnchor });
-});
 $("holoFlipBtn").addEventListener("click", ()=>{
   holoFlip = !holoFlip;
   localStorage.setItem(LS.holoFlip, holoFlip ? "1" : "0");
@@ -3653,6 +3624,7 @@ $("holoPosPick").addEventListener("change", (e)=>{
   if(e.target && e.target.name === "holoPos"){
     holoPosition = e.target.value;
     localStorage.setItem(LS.holoPos, holoPosition);
+    holoApplyBar();
     holoApplyCamera();
   }
 });
@@ -3669,11 +3641,10 @@ $("holoBtn").addEventListener("click", async ()=>{
     if(typeof holoState.view.offX === "number") viewOffX = holoState.view.offX;
     if(typeof holoState.view.offZ === "number") viewOffZ = holoState.view.offZ;
   }
-  viewPan = holoAnchor === "head" ? 1 : 0; // 視点は頭足配置の中心から始める
+  viewPan = 0; // 視点は足元から始める
   await fsM.setDoc(r.holoStateDoc, {
     active: true,
     model: model,
-    anchor: holoAnchor,
     flip: holoFlip,
     motion: first ? { name: first, startedAtMs: nowSrv(), seq: 1 } : null,
     prep: null,
@@ -3696,7 +3667,6 @@ if($("ntpSel")) $("ntpSel").value = timeServer;
 fillTimerSelects();
 loadBgmList();
 document.querySelectorAll('input[name="holoPos"]').forEach(x=>{ x.checked = (x.value === holoPosition); });
-renderHoloAnchor();
 renderHoloFlip();
 
 loadVrmList();
