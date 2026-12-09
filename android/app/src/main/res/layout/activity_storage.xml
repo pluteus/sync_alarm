@@ -35,12 +35,20 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/storageBgmBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:text="🎵 BGM再生"
+            android:textSize="12.5sp" />
+
+        <Button
             android:id="@+id/storageReupBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:enabled="false"
             android:minWidth="0dp"
-            android:text="再アップロード"
+            android:text="再アップ"
             android:textSize="12.5sp" />
 
         <Button

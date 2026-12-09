@@ -3,6 +3,8 @@ package com.pluteus.syncalarm
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.method.LinkMovementMethod
+import android.text.util.Linkify
 import androidx.appcompat.app.AppCompatActivity
 import com.pluteus.syncalarm.databinding.ActivityLogBinding
 import java.text.SimpleDateFormat
@@ -31,6 +33,7 @@ class LogActivity : AppCompatActivity() {
         binding = ActivityLogBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.logText.setTextIsSelectable(true) // ログは範囲選択してコピーできるようにする
+        binding.logText.movementMethod = LinkMovementMethod.getInstance() // URLをタップで開けるようにする
         binding.logCloseBtn.setOnClickListener { finish() }
         binding.logClearBtn.setOnClickListener {
             LogStore.clear()
@@ -62,5 +65,7 @@ class LogActivity : AppCompatActivity() {
             sb.append(fmt.format(Date(e.at))).append("　").append(e.cat).append("　").append(e.msg).append("\n")
         }
         binding.logText.text = sb.toString().trimEnd()
+        // 出典元などのURLをリンク化する
+        Linkify.addLinks(binding.logText, Linkify.WEB_URLS)
     }
 }

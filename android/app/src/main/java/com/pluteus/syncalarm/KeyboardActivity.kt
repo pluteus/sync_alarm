@@ -60,8 +60,13 @@ class KeyboardActivity : AppCompatActivity() {
         binding.kbdCloseBtn.setOnClickListener { finish() }
         binding.kbdDelLineBtn.setOnClickListener { deleteCurrentLine() }
         // 入力欄のスワイプでキャレットを上下左右に移動する（両モード共通）
-        attachCaretSwipe(binding.kbdLine)
-        attachCaretSwipe(binding.kbdOsInput)
+        // ※タップ時の処理もこのリスナの中で行う（setOnTouchListener は後勝ちで
+        // 　上書きされるため、別々に登録するとスワイプ側が消えてしまう）
+        attachCaretSwipe(binding.kbdLine) { e -> onLineTap(e) }
+        attachCaretSwipe(binding.kbdOsInput) {
+            val r = lineRange()
+            MemoStore.setCaret(this, r.first + binding.kbdOsInput.selectionStart.coerceAtLeast(0))
+        }
         // OS入力欄の行頭でのDELは、前の行との間の改行を消して行をつなげる（効かないIMEでは「行を削除」ボタンを使う）
         binding.kbdOsInput.setOnKeyListener { _, keyCode, e ->
             if (keyCode == android.view.KeyEvent.KEYCODE_DEL && e.action == android.view.KeyEvent.ACTION_DOWN &&
@@ -107,19 +112,6 @@ class KeyboardActivity : AppCompatActivity() {
             } else {
                 false
             }
-        }
-        // 1行表示をタップしたら、その文字間にキャレットを移動する（独自キーボードモード）
-        binding.kbdLine.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_UP) onLineTap(e)
-            false
-        }
-        // OS入力欄でタップした位置もキャレット同期に乗せる
-        binding.kbdOsInput.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_UP) {
-                val r = lineRange()
-                MemoStore.setCaret(this, r.first + binding.kbdOsInput.selectionStart.coerceAtLeast(0))
-            }
-            false
         }
         if (mode != "os") buildBoard() // 回転による再生成時はボードを作り直す
         applyMode(focusOs = false)
@@ -251,12 +243,15 @@ class KeyboardActivity : AppCompatActivity() {
     }
 
     /** 入力欄のスワイプでキャレット移動：左右＝1文字ずつ、上下＝行ごと（列はできるだけ維持）。 */
-    private fun attachCaretSwipe(target: android.view.View) {
+    private fun attachCaretSwipe(target: android.view.View, onTap: (MotionEvent) -> Unit) {
         val density = resources.displayMetrics.density
         val stepX = 26f * density
         val stepY = 38f * density
         var ax = 0f
         var ay = 0f
+        var downX = 0f
+        var downY = 0f
+        var downAt = 0L
         var active = false
         target.setOnTouchListener { _, e ->
             when (e.actionMasked) {
@@ -264,6 +259,9 @@ class KeyboardActivity : AppCompatActivity() {
                     active = true
                     ax = e.x
                     ay = e.y
+                    downX = e.x
+                    downY = e.y
+                    downAt = System.currentTimeMillis()
                     target.parent?.requestDisallowInterceptTouchEvent(true)
                     false
                 }
@@ -305,7 +303,15 @@ class KeyboardActivity : AppCompatActivity() {
                         false
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    active = false
+                    // ほぼ動かさず短く触れた場合はタップとして扱う
+                    if (System.currentTimeMillis() - downAt < 300 &&
+                        kotlin.math.hypot(e.x - downX, e.y - downY) < 12f * density
+                    ) onTap(e)
+                    false
+                }
+                MotionEvent.ACTION_CANCEL -> {
                     active = false
                     false
                 }

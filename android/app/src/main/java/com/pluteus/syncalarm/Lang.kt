@@ -20,6 +20,8 @@ object Lang {
         "開始" to "Start",
         "残" to "left",
         "くり返し" to "repeat",
+        "毎日" to "Every day",
+        "平日" to "Weekdays",
         "一回のみ" to "One-time",
         "一回のみ（終了）" to "One-time (done)",
         "（ラベルなし）" to "(no label)",

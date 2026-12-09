@@ -121,6 +121,36 @@ object AlarmScheduler {
             pi.cancel()
         }
         sp.edit().putStringSet(KEY_TIMER_IDS, newIds).apply()
+        // 他端末で始まったタイマーを取りこぼさないよう、定期確認を予約しておく
+        armTimerWatch(ctx, newIds.isNotEmpty())
+    }
+
+    private fun timerWatchPending(ctx: Context): PendingIntent {
+        val intent = Intent(ctx, TimerWatchReceiver::class.java).setAction("com.pluteus.syncalarm.TIMER_WATCH")
+        return PendingIntent.getBroadcast(
+            ctx, -2002, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * タイマーの定期確認（TimerWatchReceiver → SyncWorker で一覧を同期し直す）。
+     * 動作中のタイマーがある間は3分間隔、無いときは10分間隔で発見用に回す。
+     * AlarmManager の正確アラームで起こすので、スリープ中でもほぼ時刻どおりに確認できる。
+     */
+    fun armTimerWatch(ctx: Context, soon: Boolean) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val at = System.currentTimeMillis() + if (soon) 3 * 60_000L else 10 * 60_000L
+        val pi = timerWatchPending(ctx)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+        } catch (e: Exception) {
+            try { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) } catch (e2: Exception) { }
+        }
     }
 
     /** atMillis は補正済み時刻基準。AlarmManager へは端末時刻に変換して渡す。 */

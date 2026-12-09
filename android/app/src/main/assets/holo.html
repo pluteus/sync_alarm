@@ -52,6 +52,14 @@ const BASE = "https://pluteus.github.io/man_in_the_mirror/";
 const statusEl = document.getElementById("status");
 function setStatus(t){ statusEl.textContent = t || ""; }
 function blog(cat, msg){ try{ window.AndroidHolo && window.AndroidHolo.log(cat, msg); }catch(_){} }
+function modelInfoSuffix(){
+  const mi = S && S.modelInfo;
+  if(!mi) return "";
+  const parts = [];
+  if(mi.author) parts.push("作者：" + mi.author);
+  if(mi.url) parts.push("出典：" + mi.url);
+  return parts.length ? "（" + parts.join("／") + "）" : "";
+}
 
 let S = null;              // ネイティブから渡される最新状態
 let offsetMs = 0;
@@ -232,7 +240,7 @@ async function loadModel(name){
     h.pivot = pivot;
     h.mixer = new THREE.AnimationMixer(vrm.scene);
     applyTransform();
-    blog("読込", "モデル「" + name + "」を読み込みました");
+    blog("読込", "モデル「" + name + "」を読み込みました" + modelInfoSuffix());
     if(S && S.motion) await playMotion(S.motion, true);
     setStatus("");
   }catch(e){

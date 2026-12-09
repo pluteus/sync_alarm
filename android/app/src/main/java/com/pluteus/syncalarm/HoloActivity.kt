@@ -34,12 +34,22 @@ class HoloActivity : AppCompatActivity() {
     private var pageReady = false
     private var firstPush = true
     @Volatile private var latest: Map<String, Any?>? = null
+    // モデルの作者・出典（ログ表示用に vrm.txt から引く）
+    @Volatile private var modelEntries: List<VrmList.Entry> = emptyList()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isOpen = true
         LogStore.init(this)
+        Thread {
+            try {
+                modelEntries = kotlinx.coroutines.runBlocking {
+                    VrmList.fetchEntries(this@HoloActivity)
+                }
+            } catch (e: Exception) { }
+            runOnUiThread { pushState() }
+        }.start()
         binding = ActivityHoloBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -114,6 +124,15 @@ class HoloActivity : AppCompatActivity() {
         val motion = data["motion"] as? Map<*, *>
         val json = JSONObject()
         json.put("model", (data["model"] as? String) ?: "")
+        // 表示中モデルの作者・出典（ページ側の読み込みログに付ける）
+        val curModel = (data["model"] as? String) ?: ""
+        val me = modelEntries.firstOrNull { it.file == curModel }
+        if (me != null) {
+            val mi = JSONObject()
+            mi.put("author", me.author)
+            mi.put("url", me.url)
+            json.put("modelInfo", mi)
+        }
         if (motion != null) {
             val m = JSONObject()
             m.put("name", (motion["name"] as? String) ?: "")

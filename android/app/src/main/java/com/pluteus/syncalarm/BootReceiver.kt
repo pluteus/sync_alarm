@@ -9,5 +9,6 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         SyncWorker.enqueueOneTime(context)
         SyncWorker.enqueuePeriodic(context)
+        AlarmScheduler.armTimerWatch(context, false)
     }
 }

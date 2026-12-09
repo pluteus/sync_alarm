@@ -47,9 +47,72 @@ class StorageActivity : AppCompatActivity() {
     private var previewPlayer: MediaPlayer? = null
     private var previewingName: String = ""
 
+    // ヘッダーのBGM再生（選択した曲をランダムリピート再生）用
+    private var playlistPlayer: MediaPlayer? = null
+    private var playlist: List<Item> = emptyList()
+    private var playlistPlaying = false
+    private var playlistFails = 0
+
     override fun onDestroy() {
+        stopPlaylist()
         stopPreview()
         super.onDestroy()
+    }
+
+    private fun toggleBgmPlay() {
+        if (playlistPlaying) {
+            stopPlaylist()
+            binding.storageStatus.text = "BGM再生を停止しました"
+            return
+        }
+        val selBgm = items.filter { selected.contains(keyOf(it.kind, it.name)) && it.kind == "bgm" }
+        val list = if (selBgm.isNotEmpty()) selBgm else items.filter { it.kind == "bgm" }
+        if (list.isEmpty()) {
+            binding.storageStatus.text = "再生できるBGMがありません"
+            return
+        }
+        stopPreview()
+        playlist = list
+        playlistPlaying = true
+        playlistFails = 0
+        binding.storageBgmBtn.text = "⏹ BGM停止"
+        binding.storageStatus.text = "BGMをランダム再生中（" + list.size + "曲）… もう一度押すと停止します"
+        playNextBgm()
+    }
+
+    private fun playNextBgm() {
+        if (!playlistPlaying) return
+        releasePlaylistPlayer()
+        val item = playlist.random()
+        try {
+            val mp = MediaPlayer()
+            mp.setDataSource(item.file.absolutePath)
+            mp.setOnCompletionListener { playNextBgm() }
+            mp.setOnErrorListener { _, _, _ ->
+                playlistFails++
+                if (playlistFails <= playlist.size) playNextBgm() else stopPlaylist()
+                true
+            }
+            mp.prepare()
+            mp.start()
+            playlistPlayer = mp
+            playlistFails = 0
+        } catch (e: Exception) {
+            playlistFails++
+            if (playlistFails <= playlist.size) playNextBgm() else stopPlaylist()
+        }
+    }
+
+    private fun releasePlaylistPlayer() {
+        try { playlistPlayer?.stop() } catch (e: Exception) { }
+        try { playlistPlayer?.release() } catch (e: Exception) { }
+        playlistPlayer = null
+    }
+
+    private fun stopPlaylist() {
+        playlistPlaying = false
+        releasePlaylistPlayer()
+        if (::binding.isInitialized) binding.storageBgmBtn.text = "🎵 BGM再生"
     }
 
     private fun stopPreview() {
@@ -60,6 +123,7 @@ class StorageActivity : AppCompatActivity() {
     }
 
     private fun previewBgm(item: Item) {
+        stopPlaylist()
         if (previewingName == item.name) {
             stopPreview()
             binding.storageStatus.text = "プレビューを停止しました（鳴動曲: " + item.name + "）"
@@ -177,6 +241,7 @@ class StorageActivity : AppCompatActivity() {
         binding = ActivityStorageBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.storageCloseBtn.setOnClickListener { finish() }
+        binding.storageBgmBtn.setOnClickListener { toggleBgmPlay() }
         binding.storageReupBtn.setOnClickListener { reuploadSelected() }
         binding.storageDelBtn.setOnClickListener { deleteSelected() }
         render()

@@ -21,7 +21,20 @@ object Bgm {
     const val LIST_URL = "https://pluteus.github.io/man_in_the_mirror/bgm.txt"
     const val BASE_URL = "https://pluteus.github.io/man_in_the_mirror/bgm/"
 
-    data class Entry(val file: String, val author: String)
+    data class Entry(val file: String, val author: String, val url: String = "")
+
+    /** 直近に取得した曲リスト（ダウンロード時のログに作者・出典を出すために保持）。 */
+    @Volatile
+    private var lastEntries: List<Entry> = emptyList()
+
+    /** ログ用：曲の作者・出典元リンク（リストに情報がある場合のみ）。 */
+    fun infoSuffix(name: String): String {
+        val e = lastEntries.firstOrNull { it.file == name } ?: return ""
+        val parts = mutableListOf<String>()
+        if (e.author.isNotEmpty()) parts.add("作者：" + e.author)
+        if (e.url.isNotEmpty()) parts.add("出典：" + e.url)
+        return if (parts.isEmpty()) "" else "（" + parts.joinToString("／") + "）"
+    }
 
     fun dir(ctx: Context): File = File(ctx.filesDir, "bgm").apply { mkdirs() }
 
@@ -46,7 +59,7 @@ object Bgm {
     private fun saveListCache(ctx: Context, entries: List<Entry>) {
         try {
             listCacheFile(ctx).writeText(
-                entries.joinToString("\n") { it.file + "\t" + it.author },
+                entries.joinToString("\n") { it.file + "\t" + it.author + "\t" + it.url },
                 Charsets.UTF_8
             )
         } catch (e: Exception) { }
@@ -58,7 +71,7 @@ object Bgm {
         return try {
             f.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.isNotEmpty() }.map { line ->
                 val p = line.split("\t")
-                Entry(p.getOrNull(0)?.trim() ?: "", p.getOrNull(1)?.trim() ?: "")
+                Entry(p.getOrNull(0)?.trim() ?: "", p.getOrNull(1)?.trim() ?: "", p.getOrNull(2)?.trim() ?: "")
             }.filter { it.file.isNotEmpty() }
         } catch (e: Exception) {
             emptyList()
@@ -84,25 +97,28 @@ object Bgm {
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             text.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { line ->
                 val p = line.split(",")
-                Entry(p.getOrNull(0)?.trim() ?: "", p.getOrNull(1)?.trim() ?: "")
+                Entry(p.getOrNull(0)?.trim() ?: "", p.getOrNull(1)?.trim() ?: "", p.getOrNull(2)?.trim() ?: "")
             }.filter { it.file.isNotEmpty() }
         } catch (e: Exception) {
             emptyList()
         }
         if (remote.isNotEmpty()) {
             saveListCache(ctx, remote)
+            lastEntries = remote
             return@withContext remote
         }
         val merged = loadListCache(ctx).toMutableList()
         for (name in downloadedNames(ctx)) {
             if (merged.none { it.file == name }) merged.add(Entry(name, ""))
         }
+        lastEntries = merged
         merged
     }
 
     /** 曲ファイルを端末内にダウンロードする（既にあれば何もしない）。成功で true。 */
     suspend fun ensureDownloaded(ctx: Context, name: String): Boolean = withContext(Dispatchers.IO) {
         if (name.isEmpty()) return@withContext false
+        if (lastEntries.isEmpty()) lastEntries = loadListCache(ctx)
         if (exists(ctx, name)) return@withContext true
         // 端末内ファイルは曲サーバーに無いのでダウンロードしない（クラウド同期で届く）
         if (isLocal(name)) return@withContext false
@@ -115,7 +131,7 @@ object Bgm {
             if (tmp.length() > 0) {
                 tmp.renameTo(file(ctx, name))
                 val ok = exists(ctx, name)
-                if (ok) LogStore.add("読込", "曲「" + name + "」をダウンロードしました")
+                if (ok) LogStore.add("読込", "曲「" + name + "」をダウンロードしました" + infoSuffix(name))
                 ok
             } else {
                 tmp.delete()

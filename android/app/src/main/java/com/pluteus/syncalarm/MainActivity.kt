@@ -545,7 +545,10 @@ class MainActivity : AppCompatActivity() {
             row.timeText.text = a.time
             row.labelText.text = a.label.ifEmpty { Lang.s(this, "（ラベルなし）") }
             val dn = Lang.dayNames(this)
-            row.daysText.text = if (a.days.isNotEmpty())
+            val dset = a.days.distinct().sorted()
+            row.daysText.text = if (dset.size == 7) Lang.s(this, "毎日")
+            else if (dset == listOf(1, 2, 3, 4, 5)) Lang.s(this, "平日")
+            else if (a.days.isNotEmpty())
                 a.days.sorted().joinToString(" ") { dn[it] } + " " + Lang.s(this, "くり返し")
             else if (a.isFinished) Lang.s(this, "一回のみ（終了）")
             else Lang.s(this, "一回のみ")
