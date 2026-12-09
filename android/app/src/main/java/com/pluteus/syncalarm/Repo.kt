@@ -36,10 +36,10 @@ object Repo {
         db()?.collection("users")?.document(uid)?.collection("state")?.document("holo")
 
     /** 設定からホログラム用モデル名と頭足配置を読む（無ければ null）。 */
-    suspend fun fetchHoloSettings(uid: String): Pair<String?, String?> {
-        val d = settingsDoc(uid)?.get()?.await() ?: return null to null
-        if (!d.exists()) return null to null
-        return d.getString("holoModel") to d.getString("holoAnchor")
+    suspend fun fetchHoloSettings(uid: String): Triple<String?, String?, Boolean> {
+        val d = settingsDoc(uid)?.get()?.await() ?: return Triple(null, null, false)
+        if (!d.exists()) return Triple(null, null, false)
+        return Triple(d.getString("holoModel"), d.getString("holoAnchor"), d.getBoolean("holoFlip") ?: false)
     }
 
     /** ホログラム設定（holoModel / holoAnchor）を全端末で同期する形で書く。 */

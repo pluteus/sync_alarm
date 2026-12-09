@@ -156,7 +156,7 @@ class HoloActivity : AppCompatActivity() {
         if (view != null) {
             val v = JSONObject()
             v.put("rotY", (view["rotY"] as? Number)?.toDouble() ?: 0.0)
-            v.put("zoom", (view["zoom"] as? Number)?.toDouble() ?: 1.0)
+            v.put("camDist", (view["camDist"] as? Number)?.toDouble() ?: 0.0)
             v.put("pan", (view["pan"] as? Number)?.toDouble() ?: 0.0)
             v.put("offX", (view["offX"] as? Number)?.toDouble() ?: 0.0)
             v.put("offZ", (view["offZ"] as? Number)?.toDouble() ?: 0.0)
@@ -166,6 +166,7 @@ class HoloActivity : AppCompatActivity() {
             json.put("view", v)
         }
         json.put("anchor", (data["anchor"] as? String) ?: "feet")
+        json.put("flip", (data["flip"] as? Boolean) ?: false)
         // 次モーション一斉切替用：準備要求・準備完了・表示中端末
         val prep = data["prep"] as? Map<*, *>
         if (prep != null) {

@@ -388,6 +388,22 @@
                 </LinearLayout>
 
                 <TextView
+                    android:id="@+id/holoFlipLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="頭足反転（ピラミッド投影用・全端末で同期）"
+                    android:textColor="@color/muted"
+                    android:textSize="12.5sp" />
+
+                <Button
+                    android:id="@+id/holoFlipBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:text="上下反転：OFF" />
+
+                <TextView
                     android:id="@+id/holoPosLabel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

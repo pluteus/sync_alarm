@@ -137,7 +137,7 @@ class StorageActivity : AppCompatActivity() {
                             ).await()
                             binding.storageStatus.text = "モーションを変更しました: " + item.name
                         } else {
-                            val (model, anchor) = Repo.fetchHoloSettings(uid)
+                            val (model, anchor, flip) = Repo.fetchHoloSettings(uid)
                             val pan = if (anchor == "head") 1.0 else 0.0
                             val curView = data?.get("view") as? Map<*, *>
                             val offX = (curView?.get("offX") as? Number)?.toDouble() ?: 0.0
@@ -148,6 +148,7 @@ class StorageActivity : AppCompatActivity() {
                                     "active" to true,
                                     "model" to (model ?: "AliciaSolid.vrm"),
                                     "anchor" to (anchor ?: "feet"),
+                                    "flip" to flip,
                                     "motion" to mapOf("name" to item.name, "startedAtMs" to (System.currentTimeMillis() + 300), "seq" to 1L),
                                     "prep" to null,
                                     "view" to mapOf("rotY" to 0.0, "camDist" to camDist, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to 32.0, "scale" to 1.0),

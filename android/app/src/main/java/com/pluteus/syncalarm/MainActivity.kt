@@ -258,7 +258,7 @@ class MainActivity : AppCompatActivity() {
     private fun startHologram() {
         val uid = Repo.uid() ?: return
         lifecycleScope.launch {
-            val (model, anchor) = Repo.fetchHoloSettings(uid)
+            val (model, anchor, flip) = Repo.fetchHoloSettings(uid)
             val pan = if (anchor == "head") 1.0 else 0.0
             // キャラクター位置（offX / offZ）は前回終了時のまま保持する（現在の保存値を読み直して書き戻す）
             val curView = try {
@@ -274,6 +274,7 @@ class MainActivity : AppCompatActivity() {
                     "active" to true,
                     "model" to (model ?: "AliciaSolid.vrm"),
                     "anchor" to (anchor ?: "feet"),
+                    "flip" to flip,
                     "motion" to null,
                     "prep" to null,
                     "view" to mapOf("rotY" to 0.0, "camDist" to camDist, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to 32.0, "scale" to 1.0),
@@ -876,6 +877,7 @@ class MainActivity : AppCompatActivity() {
         dlg.holoAnchorLabel.text = if (en) "Head/feet anchor (synced)" else "頭足配置（全端末で同期）"
         dlg.holoAnchorFeetBtn.text = if (en) "Feet center" else "足が中心"
         dlg.holoAnchorHeadBtn.text = if (en) "Head center" else "頭が中心"
+        dlg.holoFlipLabel.text = if (en) "Vertical flip for pyramid (synced)" else "頭足反転（ピラミッド投影用・全端末で同期）"
         dlg.holoPosLabel.text = if (en) "This device's position" else "端末の平面配置位置（この端末のみ）"
         dlg.holoPosFrontBtn.text = if (en) "Front" else "正面"
         dlg.holoPosBackBtn.text = if (en) "Back" else "背面"
@@ -1012,10 +1014,13 @@ class MainActivity : AppCompatActivity() {
         // ホログラム設定（モデル・頭足配置は全端末で同期、配置位置はこの端末のみ）
         var holoAnchorCur = "feet"
         var holoModelCur = ""
+        var holoFlipCur = false
         fun refreshHolo() {
             val en = Prefs.lang(this) == "en"
             dlg.holoAnchorFeetBtn.alpha = if (holoAnchorCur == "head") 0.55f else 1f
             dlg.holoAnchorHeadBtn.alpha = if (holoAnchorCur == "head") 1f else 0.55f
+            dlg.holoFlipBtn.text = (if (en) "Vertical flip: " else "上下反転：") + if (holoFlipCur) "ON" else "OFF"
+            dlg.holoFlipBtn.alpha = if (holoFlipCur) 1f else 0.55f
             val pos = Prefs.holoPosition(this)
             dlg.holoPosFrontBtn.alpha = if (pos == "front") 1f else 0.55f
             dlg.holoPosBackBtn.alpha = if (pos == "back") 1f else 0.55f
@@ -1032,9 +1037,10 @@ class MainActivity : AppCompatActivity() {
         val holoUid = Repo.uid()
         if (holoUid != null) {
             lifecycleScope.launch {
-                val (m, a) = Repo.fetchHoloSettings(holoUid)
+                val (m, a, f) = Repo.fetchHoloSettings(holoUid)
                 holoModelCur = m ?: ""
                 holoAnchorCur = if (a == "head") "head" else "feet"
+                holoFlipCur = f
                 refreshHolo()
             }
         }
@@ -1048,6 +1054,22 @@ class MainActivity : AppCompatActivity() {
         }
         dlg.holoAnchorFeetBtn.setOnClickListener { writeAnchor("feet") }
         dlg.holoAnchorHeadBtn.setOnClickListener { writeAnchor("head") }
+        dlg.holoFlipBtn.setOnClickListener {
+            holoFlipCur = !holoFlipCur
+            refreshHolo()
+            val u = Repo.uid() ?: return@setOnClickListener
+            val flipNow = holoFlipCur
+            lifecycleScope.launch {
+                Repo.writeHoloSettings(u, mapOf("holoFlip" to flipNow), Prefs.deviceName(this@MainActivity))
+                // 表示中なら全端末へ即反映する
+                if (stateMap?.get("active") == true) {
+                    Repo.holoDoc(u)?.set(
+                        mapOf("flip" to flipNow, "updatedAt" to FieldValue.serverTimestamp()),
+                        com.google.firebase.firestore.SetOptions.merge()
+                    )
+                }
+            }
+        }
         dlg.holoPosFrontBtn.setOnClickListener { Prefs.setHoloPosition(this, "front"); refreshHolo() }
         dlg.holoPosBackBtn.setOnClickListener { Prefs.setHoloPosition(this, "back"); refreshHolo() }
         dlg.holoPosRightBtn.setOnClickListener { Prefs.setHoloPosition(this, "right"); refreshHolo() }

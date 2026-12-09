@@ -30,7 +30,7 @@
 <div id="fovBar">
   <div class="fov-row">
     <span>距離</span>
-    <input type="range" id="distSlider" min="2" max="12" step="0.1" value="6">
+    <input type="range" id="distSlider" min="2" max="12" step="0.1" value="3.5">
     <span id="distVal">6.0m</span>
   </div>
   <div class="fov-row">
@@ -137,7 +137,7 @@ function applyCamera(){
   const vfov = viewFov * Math.PI / 180;
   h.camera.fov = viewFov;
   // カメラ距離は距離スライダーで指定する（全側面カメラ共通）。画角はレンズだけに効き、カメラ位置は変えない
-  const camDist = viewCamDist > 0 ? viewCamDist : 6;
+  const camDist = viewCamDist > 0 ? viewCamDist : 3.5;
   const myPos = (S && S.position) || "front";
   h.visH = 2 * camDist * Math.tan(vfov / 2);
   // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（リグ中心から距離 camDist）に置くので、
@@ -382,7 +382,13 @@ let fovSliding = false;
 let sizeSliding = false;
 let distSliding = false;
 function effCamDist(){
-  return viewCamDist > 0 ? viewCamDist : 6;
+  return viewCamDist > 0 ? viewCamDist : 3.5;
+}
+/* 頭足反転（ピラミッド投影用）：キャンバス全体を上下反転させる */
+let holoFlip = false;
+function applyFlip(){
+  const w = document.getElementById("wrap");
+  if(w) w.style.transform = holoFlip ? "scaleY(-1)" : "";
 }
 function syncFovSlider(){
   const ds = document.getElementById("distSlider");
@@ -400,7 +406,7 @@ function syncFovSlider(){
   if(sv) sv.textContent = "×" + parseFloat((viewScale || 1).toFixed(2));
 }
 document.getElementById("distSlider").addEventListener("input", (e)=>{
-  viewCamDist = Math.min(12, Math.max(2, Number(e.target.value) || 6));
+  viewCamDist = Math.min(12, Math.max(2, Number(e.target.value) || 3.5));
   viewDirty = true; applyTransform(); scheduleViewWrite();
   syncFovSlider();
 });
@@ -472,7 +478,7 @@ function attachGestures(el){
       if(tapTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 12){ clearTimeout(tapTimer); tapTimer = 0; }
       if(gMode === "dolly"){
         // カメラ印を上下にスワイプ：四方向のカメラが一斉に接近・離散する（上が接近）＝カメラ距離の変更
-        viewCamDist = Math.min(12, Math.max(2, gStartCamDist * Math.exp((e.clientY - gStartY) * 0.005)));
+        viewCamDist = Math.min(12, Math.max(2, gStartCamDist * Math.exp((e.clientY - gStartY) * 0.005 * (holoFlip ? -1 : 1))));
         viewDirty = true; applyTransform(); scheduleViewWrite();
         return;
       }
@@ -482,7 +488,7 @@ function attachGestures(el){
         const scale = (H.visH || H.height * 2) / pxH;
         const lim = Math.max(1, (H.visH || 0) / 2 * 0.95); // 頭上ではキャラが画面外へ出ない範囲に制限する（頭上カメラの見える範囲から決める）
         viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
-        viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * scale));
+        viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * (holoFlip ? -1 : 1) * scale));
         viewDirty = true; applyTransform(); scheduleViewWrite();
         return;
       }
@@ -490,7 +496,7 @@ function attachGestures(el){
       if(H && H.height > 0){
         const pxH = el.clientHeight || window.innerHeight;
         const ratio = (H.visH || H.height * 2) / H.height;
-        viewPan = Math.min(1, Math.max(0, viewPan - ((e.clientY - prev.y) / pxH) * ratio));
+        viewPan = Math.min(1, Math.max(0, viewPan - ((e.clientY - prev.y) * (holoFlip ? -1 : 1) / pxH) * ratio));
       }
       viewDirty = true; applyTransform(); scheduleViewWrite();
     } else if(pointers.size === 2){
@@ -516,7 +522,7 @@ function attachGestures(el){
           const scale = (H.visH || H.height * 2) / pxH;
           const lim = Math.max(H.height * 3, (H.curDist || 0) * 1.35); // カメラより手前にも置けるよう、実際のカメラ距離より大きく取る
           viewOffX = Math.min(lim, Math.max(-lim, viewOffX + cdx * scale));
-          viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + cdy * scale));
+          viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + cdy * (holoFlip ? -1 : 1) * scale));
           viewDirty = true; applyTransform(); scheduleViewWrite();
         }
       }
@@ -551,6 +557,7 @@ window.HoloApp = {
   setState(json){
     try{ S = JSON.parse(json); }catch(_){ return; }
     if(typeof S.offsetMs === "number") offsetMs = S.offsetMs;
+    if(typeof S.flip === "boolean" && S.flip !== holoFlip){ holoFlip = S.flip; applyFlip(); }
     (async ()=>{
       const h = await ensureEngine();
       if(!h.clock.running) h.clock.start();
