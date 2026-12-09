@@ -464,7 +464,8 @@
       <div class="sub">この端末にダウンロード済みのファイル（削除と再アップロード）</div>
     </div>
     <div class="headbtns">
-      <button class="iconbtn" id="storageReupBtn" data-i18n disabled>再アップロード</button>
+      <button class="iconbtn" id="storageBgmBtn">🎵 BGM再生</button>
+      <button class="iconbtn" id="storageReupBtn" data-i18n disabled>再アップ</button>
       <button class="iconbtn" id="storageDelBtn" data-i18n disabled>削除</button>
     </div>
     <button class="ovl-close" id="storageCloseBtn" aria-label="ストレージを閉じる">✕</button>
@@ -567,7 +568,7 @@ let lang = localStorage.getItem(LS.lang) === "en" ? "en" : "ja";
 const EN = {
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
   "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
-  "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "一回のみ":"One-time",
+  "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "毎日":"Every day", "平日":"Weekdays", "一回のみ":"One-time",
   "小数":"Decimal", "切捨":"Floor", "繰上":"Ceil", "四捨五入":"Round", "アンドゥ":"Undo", "リドゥ":"Redo",
   "（終了）":" (done)", "（ラベルなし）":"(no label)", "このアラームを削除しますか？":"Delete this alarm?", "このタイマーを削除しますか？":"Delete this timer?",
   "タイマーはありません。":"No timers.", "接続中":"Online", "最終確認":"Last seen", "（この端末）":" (this device)", "（名前なし）":"(no name)",
@@ -579,7 +580,7 @@ const EN = {
   "繰り返し（選ばなければ一回のみ）":"Repeat (leave empty for one-time)", "キャンセル":"Cancel", "追加する":"Add", "保存する":"Save",
   "アラームを追加":"Add alarm", "アラームを編集":"Edit alarm", "タイマーを追加":"Add timer", "タイマーを編集":"Edit timer", "スタート":"Start",
   "時間":"Hours", "分":"Minutes", "月":"Mon", "火":"Tue", "水":"Wed", "木":"Thu", "金":"Fri", "土":"Sat", "日":"Sun",
-  "💾 ストレージ":"💾 Storage", "削除しました":"Deleted", "再アップロード":"Re-upload", "端末内":"Local",
+  "💾 ストレージ":"💾 Storage", "削除しました":"Deleted", "再アップロード":"Re-upload", "再アップ":"Re-upload", "端末内":"Local",
   "🎵 曲（BGM）":"🎵 Tracks (BGM)", "🧍 モデル（VRM）":"🧍 Models (VRM)", "💃 モーション（VRMA）":"💃 Motions (VRMA)",
   "保存されているファイルはありません。":"No stored files.", "📋 ログ":"📋 Log", "読み込み中…":"Loading…"
 };
@@ -830,6 +831,15 @@ function stopTrack(){
   if(musicAudio){ try{ musicAudio.pause(); }catch(_){} musicAudio = null; }
   if(musicUrl){ URL.revokeObjectURL(musicUrl); musicUrl = null; }
 }
+/* ログ用：ファイルの作者・出典元リンク（リストに情報がある場合のみ） */
+function srcSuffix(entries, name){
+  const e = (entries || []).find(x=> x.file === name);
+  if(!e) return "";
+  const parts = [];
+  if(e.author) parts.push("作者：" + e.author);
+  if(e.url) parts.push("出典：" + e.url);
+  return parts.length ? "（" + parts.join("／") + "）" : "";
+}
 async function trackCached(name){
   try{ const c = await caches.open(BGM_CACHE); return !!(await c.match(trackCacheKey(name))); }catch(_){ return false; }
 }
@@ -846,7 +856,7 @@ async function downloadTrack(name){
     const res = await fetch(url);
     if(!res.ok){ ulog("エラー", "曲「" + name + "」のダウンロードに失敗しました"); return false; }
     await c.put(url, res);
-    ulog("読込", "曲「" + name + "」をダウンロードしました");
+    ulog("読込", "曲「" + name + "」をダウンロードしました" + srcSuffix(bgmEntries, name));
     return true;
   }catch(_){ ulog("エラー", "曲「" + name + "」のダウンロードに失敗しました"); return false; }
 }
@@ -857,7 +867,7 @@ async function loadBgmList(){
     const text = await res.text();
     bgmEntries = text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{
       const p = l.split(",");
-      return { file:(p[0]||"").trim(), author:(p[1]||"").trim() };
+      return { file:(p[0]||"").trim(), author:(p[1]||"").trim(), url:(p[2]||"").trim() };
     }).filter(e=>e.file);
     // 取得できたリストは端末内に保存しておく（オフライン時の選択肢になる）
     try{ localStorage.setItem(LS.bgmList, JSON.stringify(bgmEntries)); }catch(_){}
@@ -873,7 +883,7 @@ async function loadBgmList(){
     for(const req of keys){
       const raw = decodeURIComponent((req.url.split("/").pop() || "").split("?")[0]);
       const name = req.url.includes("local.sync-alarm") ? "local:" + raw : raw; // 端末内ファイルは local: 付きが選択値
-      if(raw && !bgmEntries.some(e=>e.file===name)) bgmEntries.push({ file:name, author:"" });
+      if(raw && !bgmEntries.some(e=>e.file===name)) bgmEntries.push({ file:name, author:"", url:"" });
     }
   }catch(_){}
   renderTrackSel();
@@ -962,7 +972,16 @@ function renderLog(){
     t.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
     const c = document.createElement("span"); c.className = "log-cat" + (e.cat === "エラー" ? " err" : "");
     c.textContent = e.cat;
-    const m = document.createElement("span"); m.textContent = e.msg;
+    const m = document.createElement("span");
+    // URLはクリックできるリンクにする（出典元を開けるように）
+    for(const part of String(e.msg).split(/(https?:\/\/[^\s]+)/g)){
+      if(/^https?:\/\//.test(part)){
+        const a = document.createElement("a");
+        a.href = part; a.textContent = part; a.target = "_blank"; a.rel = "noopener";
+        a.style.color = "#7ab8ff";
+        m.appendChild(a);
+      } else if(part) m.appendChild(document.createTextNode(part));
+    }
     row.append(t, c, m);
     el.appendChild(row);
   }
@@ -988,6 +1007,39 @@ let storagePreviewAudio = null, storagePreviewName = "";
 function stopStoragePreview(){
   if(storagePreviewAudio){ try{ storagePreviewAudio.pause(); }catch(_){} storagePreviewAudio = null; }
   storagePreviewName = "";
+}
+/* ストレージ画面のBGM再生：チェックした曲（無ければ全曲）をランダムリピート再生する */
+let storageBgmAudio = null, storageBgmPlaying = false;
+function stopStorageBgm(){
+  storageBgmPlaying = false;
+  if(storageBgmAudio){ try{ storageBgmAudio.pause(); }catch(_){} storageBgmAudio = null; }
+  const b = $("storageBgmBtn"); if(b) b.textContent = "🎵 BGM再生";
+}
+async function storageBgmToggle(){
+  const status = $("storageStatus");
+  if(storageBgmPlaying){ stopStorageBgm(); status.textContent = "BGM再生を停止しました"; return; }
+  const sel = [...storageSel].map(k=> storageItems.get(k)).filter(it=> it && it.kind === "bgm");
+  const list = sel.length ? sel : [...storageItems.values()].filter(it=> it.kind === "bgm");
+  if(!list.length){ status.textContent = "再生できるBGMがありません"; return; }
+  stopStoragePreview();
+  storageBgmPlaying = true;
+  $("storageBgmBtn").textContent = "⏹ BGM停止";
+  status.textContent = "BGMをランダム再生中（" + list.length + "曲）… もう一度押すと停止します";
+  const playNext = async ()=>{
+    if(!storageBgmPlaying) return;
+    const it = list[Math.floor(Math.random() * list.length)];
+    try{
+      const c = await caches.open(it.cache || BGM_CACHE);
+      const res = await c.match(it.url);
+      if(!res){ setTimeout(playNext, 300); return; }
+      const u = URL.createObjectURL(await res.blob());
+      storageBgmAudio = new Audio(u);
+      storageBgmAudio.addEventListener("ended", ()=>{ URL.revokeObjectURL(u); playNext(); });
+      storageBgmAudio.addEventListener("error", ()=>{ URL.revokeObjectURL(u); setTimeout(playNext, 300); });
+      await storageBgmAudio.play();
+    }catch(_){ if(storageBgmPlaying) setTimeout(playNext, 500); }
+  };
+  playNext();
 }
 async function storagePlayMotion(name){
   if(!fb || !user) return;
@@ -1129,7 +1181,8 @@ $("storageDelBtn").addEventListener("click", async ()=>{
   renderStorage();
 });
 $("storageBtn").addEventListener("click", ()=>{ $("storageOverlay").classList.add("show"); $("storageStatus").textContent = ""; renderStorage(); });
-$("storageCloseBtn").addEventListener("click", ()=>{ stopStoragePreview(); $("storageOverlay").classList.remove("show"); });
+$("storageCloseBtn").addEventListener("click", ()=>{ stopStoragePreview(); stopStorageBgm(); $("storageOverlay").classList.remove("show"); });
+$("storageBgmBtn").addEventListener("click", ()=>{ storageBgmToggle(); });
 $("logBtn").addEventListener("click", ()=>{ $("logOverlay").classList.add("show"); renderLog(); });
 $("logCloseBtn").addEventListener("click", ()=> $("logOverlay").classList.remove("show"));
 $("logClearBtn").addEventListener("click", ()=>{ ulogEntries = []; try{ localStorage.removeItem(LS.log); }catch(_){} renderLog(); });
@@ -2534,7 +2587,12 @@ function renderAlarms(){
     const row = document.createElement("div"); row.className = "alarm";
     const finished = (!a.days || !a.days.length) && !a.enabled && !!a.finishedAt; // 鳴り終わった一回のみアラーム
     const dn = dayNames();
-    const daysText = ((a.days && a.days.length)? a.days.slice().sort((x,y)=>x-y).map(d=>dn[d]).join(" ") + " " + tx("くり返し") : tx("一回のみ")) + (finished ? tx("（終了）") : "");
+    const dset = a.days ? [...new Set(a.days)].sort((x,y)=>x-y) : [];
+    const daysLabel = !dset.length ? tx("一回のみ")
+      : dset.length === 7 ? tx("毎日")
+      : (dset.length === 5 && dset[0] === 1 && dset[4] === 5) ? tx("平日")
+      : dset.map(d=>dn[d]).join(" ") + " " + tx("くり返し");
+    const daysText = daysLabel + (finished ? tx("（終了）") : "");
     const t = document.createElement("div"); t.className="time"; t.textContent = a.time;
     const meta = document.createElement("div"); meta.className="meta";
     const lab = document.createElement("div"); lab.className="label"; lab.textContent = a.label || tx("（ラベルなし）");
@@ -2846,7 +2904,7 @@ async function loadVrmList(){
     const text = await res.text();
     vrmEntries = text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{
       const p = l.split(",");
-      return { file:(p[0]||"").trim(), author:(p[1]||"").trim() };
+      return { file:(p[0]||"").trim(), author:(p[1]||"").trim(), url:(p[2]||"").trim() };
     }).filter(e=> e.file && !e.file.startsWith("#")); // #始まりは除外モデル
   }catch(_){ vrmEntries = []; }
   renderHoloModelSel();
@@ -2858,7 +2916,7 @@ async function loadVrmaList(){
     const text = await res.text();
     vrmaEntries = text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{
       const p = l.split(",");
-      return { file:(p[0]||"").trim(), author:(p[1]||"").trim() };
+      return { file:(p[0]||"").trim(), author:(p[1]||"").trim(), url:(p[2]||"").trim() };
     }).filter(e=> e.file && !e.file.startsWith("#"));
   }catch(_){ vrmaEntries = []; }
 }
@@ -2933,7 +2991,7 @@ async function downloadVrm(name){
     const res = await fetch(url);
     if(!res.ok){ ulog("エラー", "モデル「" + name + "」のダウンロードに失敗しました"); return false; }
     await c.put(url, res);
-    ulog("読込", "モデル「" + name + "」をダウンロードしました");
+    ulog("読込", "モデル「" + name + "」をダウンロードしました" + srcSuffix(vrmEntries, name));
     return true;
   }catch(_){ ulog("エラー", "モデル「" + name + "」のダウンロードに失敗しました"); return false; }
 }
