@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
     }
     private var lastSyncRequestedAt: Long? = null
     private var stateMap: Map<String, Any?>? = null
+    private val rewindSent = mutableSetOf<String>() // 鳴動後タイマーの巻き戻し送信済みキー (id@endsAtMs)
     private val handler = Handler(Looper.getMainLooper())
     private var testRingActive = false
     private var updateChecked = false // Drive フォルダの更新APK確認は起動ごとに1回だけ
@@ -472,6 +473,18 @@ class MainActivity : AppCompatActivity() {
                 t.endsAtMs > 0 -> hmsText(t.endsAtMs - now)
                 t.pausedMs > 0 -> hmsText(t.pausedMs)
                 else -> hmsText(t.durationMs)
+            }
+            // 鳴動が終わったタイマーは、設定時間に巻き戻して開始待ちに戻す（再使用しやすくするため）。
+            // 鳴動中・スヌーズ待ちのものは対象外。停止処理の取りこぼしがあってもここで必ず巻き戻る
+            if (t.endsAtMs in 1..now) {
+                val ringingThis = (stateMap?.get("ringing") as? Boolean) == true && stateMap?.get("alarmId") == t.id
+                val snoozeThis = ((stateMap?.get("snoozeUntil") as? Number)?.toLong() ?: 0L) > now && stateMap?.get("alarmId") == t.id
+                if (!ringingThis && !snoozeThis && rewindSent.add(t.id + "@" + t.endsAtMs)) {
+                    val uid = Repo.uid()
+                    if (uid != null) {
+                        Repo.timersCol(uid)?.document(t.id)?.update(mapOf("endsAtMs" to 0L, "pausedMs" to 0L))
+                    }
+                }
             }
         }
         ringPrepCheck(now)

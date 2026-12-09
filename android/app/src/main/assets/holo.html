@@ -136,9 +136,8 @@ function applyCamera(){
   const anchorY = viewPan * h.height;
   const vfov = viewFov * Math.PI / 180;
   h.camera.fov = viewFov;
-  // カメラ距離は距離スライダーで指定する（全側面カメラ共通）。画角はレンズだけに効き、カメラ位置は変えない。
-  // 距離が未指定 (0) のときは、モデル全長が画角32°でちょうど収まる距離を自動で使う
-  const camDist = viewCamDist > 0 ? viewCamDist : (h.height * 1.08) / Math.tan(16 * Math.PI / 180);
+  // カメラ距離は距離スライダーで指定する（全側面カメラ共通）。画角はレンズだけに効き、カメラ位置は変えない
+  const camDist = viewCamDist > 0 ? viewCamDist : 6;
   const myPos = (S && S.position) || "front";
   h.visH = 2 * camDist * Math.tan(vfov / 2);
   // 四方向カメラのマーカー（頭上表示のときだけ）。マーカーは実際のカメラ位置（リグ中心から距離 camDist）に置くので、
@@ -168,11 +167,11 @@ function applyCamera(){
   syncFovSlider();
   if(S && S.position === "top"){
     // 頭上：真上から見下ろす（画面の上が奥＝背面方向）。四方向カメラが全部入る高さにする。
-    // 頭上カメラの距離は側面カメラ距離だけから決める（リグ移動量には連動させない＝キャラを動かしても頭上での大きさは不変）。
-    // 画角そのものは頭上専用の viewTopFov を使う（側面の画角スライダーは頭上に効かない）
+    // 頭上カメラの距離は固定で、スライダー類の影響を一切受けない。頭上の画角・位置はピンチ操作だけで変える。
+    // 画角そのものは頭上専用の viewTopFov を使う
     const refV = 32 * Math.PI / 180;
     const refH = Math.atan(Math.tan(refV / 2) * h.camera.aspect);
-    const distT = Math.max(camDist * 1.15 / Math.tan(refV / 2), camDist * 1.15 / Math.tan(refH / 2));
+    const distT = Math.max(6 * 1.15 / Math.tan(refV / 2), 6 * 1.15 / Math.tan(refH / 2));
     const topVfov = viewTopFov * Math.PI / 180;
     h.camera.fov = viewTopFov;
     h.visH = 2 * distT * Math.tan(topVfov / 2);
@@ -382,15 +381,15 @@ function scheduleViewWrite(){
 let fovSliding = false;
 let sizeSliding = false;
 let distSliding = false;
-function autoCamDist(){
-  return H && H.height > 0 ? (H.height * 1.08) / Math.tan(16 * Math.PI / 180) : 6;
+function effCamDist(){
+  return viewCamDist > 0 ? viewCamDist : 6;
 }
 function syncFovSlider(){
   const ds = document.getElementById("distSlider");
-  const effDist = viewCamDist > 0 ? viewCamDist : autoCamDist();
+  const effDist = effCamDist();
   if(ds && !distSliding) ds.value = String(Math.min(12, Math.max(2, effDist)));
   const dv = document.getElementById("distVal");
-  if(dv) dv.textContent = effDist.toFixed(1) + "m" + (viewCamDist > 0 ? "" : " 自動");
+  if(dv) dv.textContent = effDist.toFixed(1) + "m";
   const sl = document.getElementById("fovSlider");
   if(sl && !fovSliding) sl.value = String(Math.round(viewFov));
   const v = document.getElementById("fovVal");
@@ -454,7 +453,7 @@ function attachGestures(el){
     if(pointers.size === 0){
       downAt = Date.now(); downX = e.clientX; downY = e.clientY;
       gMode = hitTop(e.clientX, e.clientY);
-      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartCamDist = viewCamDist > 0 ? viewCamDist : autoCamDist();
+      gStartX = e.clientX; gStartY = e.clientY; gStartFov = viewFov; gStartCamDist = effCamDist();
     }
     pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
     if(pointers.size === 2){
@@ -481,7 +480,7 @@ function attachGestures(el){
         // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
         const pxH = el.clientHeight || window.innerHeight;
         const scale = (H.visH || H.height * 2) / pxH;
-        const lim = (H.curDist || 0) * 1.05; // 頭上ではキャラが画面外へ出ない範囲に制限する
+        const lim = Math.max(1, (H.visH || 0) / 2 * 0.95); // 頭上ではキャラが画面外へ出ない範囲に制限する（頭上カメラの見える範囲から決める）
         viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
         viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * scale));
         viewDirty = true; applyTransform(); scheduleViewWrite();
@@ -507,7 +506,7 @@ function attachGestures(el){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
             // 側面ピンチ＝カメラ距離（広げる＝寄る）
-            const curD = viewCamDist > 0 ? viewCamDist : autoCamDist();
+            const curD = effCamDist();
             viewCamDist = Math.min(12, Math.max(2, curD * (lastDist / d)));
           }
           viewDirty = true; applyTransform(); scheduleViewWrite();
