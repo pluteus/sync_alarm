@@ -501,6 +501,10 @@
 <!-- 共有メモ（テキストエディタ）オーバーレイ：開閉は端末ごと -->
 <div id="memoOverlay">
   <div class="ovl-head memo-head">
+    <button class="iconbtn" id="memoToKbdBtn" title="キーボードへ切り替え">⌨️</button>
+    <button class="iconbtn" id="memoCopyBtn" title="現在の行をコピー">⧉</button>
+    <button class="iconbtn" id="memoCutBtn" title="現在の行を切り取り">✂</button>
+    <button class="iconbtn" id="memoPasteBtn" title="貼り付け">📋</button>
     <button class="iconbtn" id="memoUndoBtn" title="アンドゥ">↩</button>
     <button class="iconbtn" id="memoRedoBtn" title="リドゥ">↪</button>
     <button class="iconbtn" id="memoModeBtn" title="表示形式の切り替え（小数／切捨／繰上／四捨五入）">小数</button>
@@ -519,20 +523,23 @@
 <!-- 全画面キーボードオーバーレイ：開閉は端末ごと -->
 <div id="kbdOverlay">
   <div class="ovl-head">
+    <div style="display:flex;gap:6px">
+      <button class="iconbtn" id="kbdToMemoBtn" title="メモへ切り替え">📝</button>
+      <button class="iconbtn" id="kbdCopyBtn" title="現在の行をコピー">⧉</button>
+      <button class="iconbtn" id="kbdCutBtn" title="現在の行を切り取り">✂</button>
+      <button class="iconbtn" id="kbdPasteBtn" title="貼り付け">📋</button>
+    </div>
     <div class="ttl">⌨️ 共有キーボード</div>
     <div class="sub">入力した文字は全端末のメモに反映されます</div>
     <button class="ovl-close" id="kbdCloseBtn" aria-label="キーボードを閉じる">✕</button>
   </div>
-  <div id="kbdLine"></div>
   <div style="margin:8px 12px 0">
     <button id="kbdDelLineBtn" class="iconbtn" data-i18n>行を削除</button>
   </div>
-  <input id="kbdOsInput" type="text" autocomplete="off" autocapitalize="off" style="display:none" placeholder="ここに入力（OSキーボード）">
-  <div id="kbdTabs">
-    <button class="kbd-tab" id="kbdTabOs">OSキーボード</button>
-    <button class="kbd-tab" id="kbdTabAbc">キーボード（ABC＋123）</button>
+  <div style="display:flex;gap:8px;align-items:stretch;margin:10px 12px 0">
+    <input id="kbdOsInput" type="text" autocomplete="off" autocapitalize="off" style="flex:1;margin:0" placeholder="ここに入力（OSキーボード）">
+    <button class="iconbtn" id="kbdMicBtn" title="音声入力">🎤</button>
   </div>
-  <div id="kbdBoard"></div>
 </div>
 
 <!-- 鳴動オーバーレイ -->
@@ -1363,9 +1370,8 @@ function memoRenderViews(){
     try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
   }
   if($("kbdOverlay").classList.contains("show")){
-    renderKbdLine();
     // OS入力欄にフォーカスがあっても、この端末で操作していない間はリモートのキャレット・行を反映する
-    if(kbdMode === "os" && (document.activeElement !== $("kbdOsInput") || Date.now() - memoLastLocalCaretAt > 1000)) syncOsInput(false);
+    if(document.activeElement !== $("kbdOsInput") || Date.now() - memoLastLocalCaretAt > 1000) syncOsInput(false);
   }
   memoRenderCalc();
 }
@@ -1760,25 +1766,12 @@ function attachTwist(el){
   el.addEventListener("touchcancel", ()=>{ baseAngle = null; });
 }
 attachTwist($("memoOverlay"));
-/* 全画面キーボード（この画面独自のキー配列。OSキーボードは使わない） */
-let kbdMode = "os"; // os | board（50音モードは廃止し、OS標準キーボードに置き換えた。独自キーボードはABC＋123統合）
-let kbdShiftMode = 0; // 0=オフ / 1=次の1文字だけ大文字 / 2=CAPS（Shiftのダブルタップで切替）
-let kbdShiftTapAt = 0;
+/* 全画面キーボード（OS標準キーボードのみ。独自キーボードは廃止した） */
 function kbdLineRange(){
   const start = memoStr.lastIndexOf("\n", memoCaretPos - 1) + 1;
   let end = memoStr.indexOf("\n", memoCaretPos);
   if(end < 0) end = memoStr.length;
   return { start: start, end: end };
-}
-function setKbdMode(m){
-  kbdMode = m;
-  buildKbd();
-  if(m === "os"){
-    syncOsInput(true);
-  } else {
-    const inp = $("kbdOsInput");
-    if(document.activeElement === inp) inp.blur();
-  }
 }
 function syncOsInput(focus){
   const inp = $("kbdOsInput");
@@ -1790,110 +1783,13 @@ function syncOsInput(focus){
   try{ inp.setSelectionRange(off, off); }catch(_){}
   if(focus) inp.focus();
 }
-function renderKbdLine(){
-  const el = $("kbdLine");
-  if(!el) return;
-  const start = memoStr.lastIndexOf("\n", memoCaretPos - 1) + 1;
-  let end = memoStr.indexOf("\n", memoCaretPos);
-  if(end < 0) end = memoStr.length;
-  const before = memoStr.slice(start, memoCaretPos);
-  const after = memoStr.slice(memoCaretPos, end);
-  el.innerHTML = "";
-  el.appendChild(document.createTextNode(before));
-  const c = document.createElement("span"); c.className = "caret"; el.appendChild(c);
-  el.appendChild(document.createTextNode(after));
-  const fs = parseFloat(getComputedStyle(el).fontSize) || 20;
-  el.scrollLeft = Math.max(0, before.length * fs * 0.62 - 60);
-}
 function kbdInsert(text){
   memoSetLocal(memoStr.slice(0, memoCaretPos) + text + memoStr.slice(memoCaretPos), memoCaretPos + text.length);
-  if(kbdShiftMode === 1){ kbdShiftMode = 0; buildKbd(); }
-}
-function kbdBackspace(){
-  if(memoCaretPos <= 0) return;
-  memoSetLocal(memoStr.slice(0, memoCaretPos - 1) + memoStr.slice(memoCaretPos), memoCaretPos - 1);
-}
-function kbdAction(act){
-  if(act === "enter") kbdInsert("\n");
-  else if(act === "space") kbdInsert(" ");
-  else if(act === "left"){ memoSetCaret(memoCaretPos - 1); }
-  else if(act === "right"){ memoSetCaret(memoCaretPos + 1); }
-  else if(act === "shift"){
-    // 1回押し=次の1文字だけ、ダブルタップ=CAPS（もう1回押しで解除）
-    const now = Date.now();
-    if(kbdShiftMode === 2) kbdShiftMode = 0;
-    else if(kbdShiftMode === 1 && now - kbdShiftTapAt < 350) kbdShiftMode = 2;
-    else kbdShiftMode = 1;
-    kbdShiftTapAt = now;
-    buildKbd();
-  }
-  else if(act === "mode:os"){ setKbdMode("os"); }
-  else if(act === "mode:board"){ setKbdMode("board"); }
-  else if(act.startsWith("ch:")) kbdInsert(act.slice(3));
-}
-function kbdAttachKey(btn, act){
-  if(act === "back"){
-    // 長押しで連続削除
-    let t1 = 0, t2 = 0;
-    btn.addEventListener("pointerdown", (e)=>{
-      e.preventDefault();
-      kbdBackspace();
-      t1 = setTimeout(()=>{ t2 = setInterval(kbdBackspace, 60); }, 420);
-    });
-    const stop = ()=>{ clearTimeout(t1); clearInterval(t2); };
-    btn.addEventListener("pointerup", stop);
-    btn.addEventListener("pointerleave", stop);
-    btn.addEventListener("pointercancel", stop);
-  } else {
-    btn.addEventListener("click", ()=> kbdAction(act));
-  }
-}
-function buildKbd(){
-  const board = $("kbdBoard");
-  if(!board) return;
-  board.innerHTML = "";
-  // モードに応じて表示を切り替える（OSモードはOS標準キーボードを使う）
-  const isOs = (kbdMode === "os");
-  board.style.display = isOs ? "none" : "flex";
-  $("kbdLine").style.display = isOs ? "none" : "block";
-  $("kbdOsInput").style.display = isOs ? "block" : "none";
-  $("kbdTabOs").classList.toggle("on", isOs);
-  $("kbdTabAbc").classList.toggle("on", kbdMode === "board");
-  if(isOs){ syncOsInput(false); return; }
-  const addRow = (keys)=>{
-    const row = document.createElement("div"); row.className = "kbd-row";
-    for(const k of keys){
-      const b = document.createElement("button");
-      b.className = "kbd-key" + (k.cls ? " " + k.cls : "") + (k.on ? " on" : "");
-      b.textContent = k.label;
-      kbdAttachKey(b, k.act);
-      row.appendChild(b);
-    }
-    board.appendChild(row);
-  };
-  const ch = (c)=>({ label: kbdShiftMode > 0 ? c.toUpperCase() : c, act: "ch:" + (kbdShiftMode > 0 ? c.toUpperCase() : c) });
-  const plain = (c)=>({ label: c, act: "ch:" + c });
-  // ABCと123を共通化した統合キーボード（数字・英字・記号を1画面に）
-  addRow([..."1234567890"].map(plain));
-  addRow([..."qwertyuiop"].map(ch));
-  addRow([..."asdfghjkl"].map(ch));
-  addRow([{ label: kbdShiftMode === 2 ? "⇧⇧" : "⇧", act: "shift", on: kbdShiftMode > 0, cls: "wide" },
-    ...[..."zxcvbnm"].map(ch),
-    { label: "⌫", act: "back", cls: "wide" }]);
-  addRow([..."-/:;()¥&@\""].map(plain));
-  addRow([..."。、・？！〜％＃＊"].map(plain));
-  addRow([
-    { label: "OS", act: "mode:os" },
-    { label: "◀", act: "left" }, { label: "スペース", act: "space", cls: "space" },
-    { label: "▶", act: "right" }, { label: "改行", act: "enter", cls: "wide" }
-  ]);
-  renderKbdLine();
 }
 function openKbd(){
   memoCaretPos = Math.min(memoCaretPos, memoStr.length);
   $("kbdOverlay").classList.add("show");
-  buildKbd();
-  if(kbdMode === "os") syncOsInput(true); // OSキーボードをすぐ開く
+  syncOsInput(true); // OSキーボードをすぐ開く
 }
 function closeKbd(){
   $("kbdOverlay").classList.remove("show");
@@ -1901,8 +1797,6 @@ function closeKbd(){
 }
 $("kbdBtn").addEventListener("click", openKbd);
 $("kbdCloseBtn").addEventListener("click", closeKbd);
-$("kbdTabOs").addEventListener("click", ()=> setKbdMode("os"));
-$("kbdTabAbc").addEventListener("click", ()=> setKbdMode("board"));
 $("kbdOsInput").addEventListener("input", (e)=>{
   const inp = e.target;
   const r = kbdLineRange();
@@ -1945,22 +1839,17 @@ function kbdDeleteLine(){
     newCaret = 0;
   }
   memoSetLocal(newText, newCaret);
-  if(kbdMode === "os") syncOsInput(true);
+  syncOsInput(true);
 }
 $("kbdDelLineBtn").addEventListener("click", kbdDeleteLine);
-/* 入力欄のスワイプでキャレットを上下左右に移動する（左右＝1文字ずつ、上下＝行ごと。両モード共通） */
+/* 入力欄の上下スワイプでキャレットを行移動する（左右スワイプはOS標準機能と競合するため廃止した） */
 function kbdSwipeCaret(target){
-  let ax = 0, ay = 0, active = false;
-  target.addEventListener("pointerdown", (e)=>{ active = true; ax = e.clientX; ay = e.clientY; });
+  let ay = 0, active = false;
+  target.addEventListener("pointerdown", (e)=>{ active = true; ay = e.clientY; });
   target.addEventListener("pointermove", (e)=>{
     if(!active) return;
-    const dx = e.clientX - ax, dy = e.clientY - ay;
+    const dy = e.clientY - ay;
     let used = false;
-    if(Math.abs(dx) >= 26){
-      const steps = Math.trunc(dx / 26);
-      memoSetCaret(memoCaretPos + steps);
-      ax += steps * 26; used = true;
-    }
     if(Math.abs(dy) >= 38){
       const lines = memoStr.split("\n");
       let acc = 0, li = lines.length - 1, col = 0;
@@ -1976,13 +1865,12 @@ function kbdSwipeCaret(target){
       }
       ay += (dy > 0 ? 38 : -38); used = true;
     }
-    if(used && kbdMode === "os") syncOsInput(false);
+    if(used) syncOsInput(false);
   });
   const end = ()=>{ active = false; };
   target.addEventListener("pointerup", end);
   target.addEventListener("pointercancel", end);
 }
-kbdSwipeCaret($("kbdLine"));
 kbdSwipeCaret($("kbdOsInput"));
 ["click", "keyup"].forEach((ev)=>{
   $("kbdOsInput").addEventListener(ev, ()=>{
@@ -1991,25 +1879,59 @@ kbdSwipeCaret($("kbdOsInput"));
     memoSetCaret(r.start + (inp.selectionStart || 0));
   });
 });
-/* 1行表示をタップしたら、その文字間にキャレットを移動する */
-let kbdMeasureCtx = null;
-$("kbdLine").addEventListener("click", (e)=>{
-  const el = $("kbdLine");
+/* メモ⇔キーボードの切り替えと、行単位のコピー／切り取り／貼り付け（両画面共通） */
+async function clipWrite(text){
+  try{ await navigator.clipboard.writeText(text); return; }catch(_){}
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand("copy"); }catch(_){}
+  ta.remove();
+}
+async function clipRead(){
+  try{ return await navigator.clipboard.readText(); }catch(_){ return null; }
+}
+function memoCopyLine(){
   const r = kbdLineRange();
-  const line = memoStr.slice(r.start, r.end);
-  if(!line){ memoSetCaret(r.start); return; }
-  const cs = getComputedStyle(el);
-  if(!kbdMeasureCtx) kbdMeasureCtx = document.createElement("canvas").getContext("2d");
-  kbdMeasureCtx.font = cs.fontSize + " " + cs.fontFamily;
-  const padLeft = parseFloat(cs.paddingLeft) || 0;
-  const x = e.clientX - el.getBoundingClientRect().left - padLeft + el.scrollLeft;
-  let acc = 0, gap = line.length;
-  for(let i = 0; i < line.length; i++){
-    const w = kbdMeasureCtx.measureText(line[i]).width;
-    if(x < acc + w / 2){ gap = i; break; }
-    acc += w;
-  }
-  memoSetCaret(r.start + gap);
+  clipWrite(memoStr.slice(r.start, r.end));
+}
+function memoCutLine(){
+  const r = kbdLineRange();
+  clipWrite(memoStr.slice(r.start, r.end));
+  memoSetLocal(memoStr.slice(0, r.start) + memoStr.slice(r.end), r.start);
+  if($("kbdOverlay").classList.contains("show")) syncOsInput(false);
+}
+async function memoPaste(){
+  const t = await clipRead();
+  if(t) kbdInsert(t);
+  if($("kbdOverlay").classList.contains("show")) syncOsInput(false);
+}
+$("memoToKbdBtn").addEventListener("click", ()=>{ closeMemo(); openKbd(); });
+$("kbdToMemoBtn").addEventListener("click", ()=>{ closeKbd(); openMemo(); });
+$("memoCopyBtn").addEventListener("click", memoCopyLine);
+$("kbdCopyBtn").addEventListener("click", memoCopyLine);
+$("memoCutBtn").addEventListener("click", memoCutLine);
+$("kbdCutBtn").addEventListener("click", memoCutLine);
+$("memoPasteBtn").addEventListener("click", memoPaste);
+$("kbdPasteBtn").addEventListener("click", memoPaste);
+/* 音声入力（OS標準の音声認識。認識した文をキャレット位置に挿入する） */
+let kbdRecognizer = null;
+$("kbdMicBtn").addEventListener("click", ()=>{
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR) return;
+  if(kbdRecognizer){ try{ kbdRecognizer.stop(); }catch(_){} return; }
+  const rec = new SR();
+  rec.lang = "ja-JP"; rec.interimResults = false; rec.maxAlternatives = 1;
+  rec.addEventListener("result", (e)=>{
+    const text = e.results[0] && e.results[0][0] ? e.results[0][0].transcript : "";
+    if(text){ kbdInsert(text); syncOsInput(false); }
+  });
+  const done = ()=>{ kbdRecognizer = null; $("kbdMicBtn").textContent = "🎤"; };
+  rec.addEventListener("end", done);
+  rec.addEventListener("error", done);
+  kbdRecognizer = rec;
+  $("kbdMicBtn").textContent = "⏺";
+  try{ rec.start(); }catch(_){ done(); }
 });
 
 /* ---------- 端末内ファイルのクラウド同期（VRMモデル・鳴動曲） ----------
@@ -3693,11 +3615,13 @@ $("holoBtn").addEventListener("click", async ()=>{
   if(!vrmaEntries.length) await loadVrmaList();
   const first = vrmaEntries.length ? vrmaEntries[Math.floor(Math.random() * vrmaEntries.length)].file : "";
   const model = holoModel || (vrmEntries.some(e=>e.file === "AliciaSolid.vrm") ? "AliciaSolid.vrm" : (vrmEntries[0] ? vrmEntries[0].file : "AliciaSolid.vrm"));
-  viewRotY = 0; viewFov = 32; viewTopFov = 32; viewScale = 1; // カメラ距離 (viewCamDist) も位置と同様に保持する
-  // キャラクター位置（viewOffX / viewOffZ）は前回終了時のまま保持する（保存済みの状態があればそれを優先）
+  viewRotY = 0; viewFov = 32; viewScale = 1; // カメラ距離 (viewCamDist) も位置と同様に保持する
+  // キャラクター位置（viewOffX / viewOffZ）と頭上カメラの画角は前回終了時のまま保持する
+  viewTopFov = 32;
   if(holoState && holoState.view){
     if(typeof holoState.view.offX === "number") viewOffX = holoState.view.offX;
     if(typeof holoState.view.offZ === "number") viewOffZ = holoState.view.offZ;
+    if(typeof holoState.view.topFov === "number") viewTopFov = holoState.view.topFov;
   }
   viewPan = 0; // 視点は足元から始める
   await fsM.setDoc(r.holoStateDoc, {
@@ -3706,7 +3630,7 @@ $("holoBtn").addEventListener("click", async ()=>{
     flip: holoFlip,
     motion: first ? { name: first, startedAtMs: nowSrv(), seq: 1 } : null,
     prep: null,
-    view: { rotY: 0, camDist: viewCamDist, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: 32, topFov: 32, scale: 1 },
+    view: { rotY: 0, camDist: viewCamDist, pan: viewPan, offX: viewOffX, offZ: viewOffZ, fov: 32, topFov: viewTopFov, scale: 1 },
     viewBy: deviceId,
     startedBy: deviceName || "端末",
     updatedAt: fsM.serverTimestamp()
