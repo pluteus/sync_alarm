@@ -31,6 +31,8 @@ class HoloActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityHoloBinding
     private var reg: ListenerRegistration? = null
+    private var regSettings: ListenerRegistration? = null
+    private var rangesJs: String? = null
     private var pageReady = false
     private var firstPush = true
     @Volatile private var latest: Map<String, Any?>? = null
@@ -111,6 +113,21 @@ class HoloActivity : AppCompatActivity() {
             latest = data
             pushState()
         }
+        // スライダー可動域（サイズ最大・垂直位置の最小/最大）は設定経由で全端末共通
+        regSettings = Repo.settingsDoc(uid)?.addSnapshotListener { snap, _ ->
+            if (snap == null || !snap.exists()) return@addSnapshotListener
+            val sm = snap.getDouble("holoSizeMax")
+            val pn = snap.getDouble("holoPanMin")
+            val px = snap.getDouble("holoPanMax")
+            if (sm == null && pn == null && px == null) return@addSnapshotListener
+            val r = JSONObject()
+            r.put("sizeMax", sm ?: 3.0)
+            r.put("panMin", pn ?: 0.0)
+            r.put("panMax", px ?: 1.0)
+            val js = "window.applyRangesFromNative&&window.applyRangesFromNative(" + JSONObject.quote(r.toString()) + ")"
+            rangesJs = js
+            runOnUiThread { binding.holoWeb.evaluateJavascript(js, null) }
+        }
     }
 
     private fun pushState() {
@@ -188,7 +205,12 @@ class HoloActivity : AppCompatActivity() {
         json.put("offsetMs", Prefs.timeOffsetMs(this))
         json.put("position", Prefs.holoPosition(this))
         val js = "window.HoloApp&&window.HoloApp.setState(" + JSONObject.quote(json.toString()) + ")"
-        runOnUiThread { binding.holoWeb.evaluateJavascript(js, null) }
+        val rjs = rangesJs
+        runOnUiThread {
+            binding.holoWeb.evaluateJavascript(js, null)
+            // ページ読み込み前に届いた可動域も、状態プッシュのついでに確実に渡す
+            if (rjs != null) binding.holoWeb.evaluateJavascript(rjs, null)
+        }
     }
 
     inner class Bridge {
@@ -255,6 +277,21 @@ class HoloActivity : AppCompatActivity() {
         @JavascriptInterface
         fun log(cat: String, msg: String) {
             LogStore.add(cat, msg)
+        }
+
+        /** スライダー可動域（サイズ最大・垂直位置の最小/最大）を全端末共通の設定へ書く。 */
+        @JavascriptInterface
+        fun setRanges(sizeMax: Double, panMin: Double, panMax: Double) {
+            val uid = Repo.uid() ?: return
+            Repo.settingsDoc(uid)?.set(
+                mapOf(
+                    "holoSizeMax" to sizeMax,
+                    "holoPanMin" to panMin,
+                    "holoPanMax" to panMax,
+                    "holoUpdatedBy" to Prefs.deviceName(this@HoloActivity)
+                ),
+                SetOptions.merge()
+            )
         }
 
         private fun nowSrv(): Long =
@@ -356,6 +393,8 @@ class HoloActivity : AppCompatActivity() {
         isOpen = false
         reg?.remove()
         reg = null
+        regSettings?.remove()
+        regSettings = null
         try {
             binding.holoWeb.stopLoading()
             binding.holoWeb.destroy()

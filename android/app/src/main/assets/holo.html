@@ -10,9 +10,10 @@
   canvas{display:block;width:100%;height:100%;touch-action:none}
   #status{position:fixed;left:12px;bottom:140px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
   #fovBar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:5;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid #2b3a5f;border-radius:18px;padding:8px 14px;color:#9fb3c8;font:13px sans-serif}
-  #fovBar .fov-row{display:flex;align-items:center;gap:10px}
-  #fovBar .fov-row>span:first-child{width:4.4em;flex:none}
-  #fovBar .fov-row input[type="number"]{width:3.6em;flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
+  #fovBar .fov-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  #fovBar .fov-row>span:first-child{width:auto;max-width:3.1em;flex:none;white-space:normal;line-height:1.15;font-size:13px}
+  #fovBar .fov-row input[type="range"]{flex:1 1 90px;min-width:0}
+  #fovBar .fov-row input[type="number"]{flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
   #fovBar input[type=range]{width:46vw;accent-color:#f5a623}
   #fovVal{min-width:34px;text-align:right;color:#e8edf7}
 </style>
@@ -399,23 +400,27 @@ let fovSliding = false;
 let sizeSliding = false;
 let distSliding = false;
 let panSliding = false;
-/* スライダーの可動域（端末ごとに保存）：サイズ最大値と垂直位置の最小・最大 */
+/* スライダーの可動域（全端末共通・設定で同期）：サイズ最大値と垂直位置の最小・最大 */
 let sizeMax = 3, panMin = 0, panMax = 1;
-try{
-  const sm = parseFloat(localStorage.getItem("holoSizeMax"));
-  if(isFinite(sm) && sm >= 0.5) sizeMax = Math.min(100, sm);
-  const pn = parseFloat(localStorage.getItem("holoPanMin"));
-  if(isFinite(pn)) panMin = Math.max(-2, Math.min(3, pn));
-  const px = parseFloat(localStorage.getItem("holoPanMax"));
-  if(isFinite(px)) panMax = Math.max(-2, Math.min(3, px));
-  if(panMax <= panMin){ panMin = 0; panMax = 1; }
-}catch(_){}
 function saveRanges(){
+  try{ window.AndroidHolo && window.AndroidHolo.setRanges(sizeMax, panMin, panMax); }catch(_){}
+}
+/* ネイティブ（設定リスナー）から最新の可動域を受け取る */
+window.applyRangesFromNative = function(jsonStr){
   try{
-    localStorage.setItem("holoSizeMax", String(sizeMax));
-    localStorage.setItem("holoPanMin", String(panMin));
-    localStorage.setItem("holoPanMax", String(panMax));
+    const r = JSON.parse(jsonStr || "{}");
+    if(typeof r.sizeMax === "number" && isFinite(r.sizeMax)) sizeMax = Math.min(100, Math.max(0.5, r.sizeMax));
+    if(typeof r.panMin === "number" && isFinite(r.panMin)) panMin = Math.max(-2, Math.min(3, r.panMin));
+    if(typeof r.panMax === "number" && isFinite(r.panMax)) panMax = Math.max(-2, Math.min(3, r.panMax));
+    if(panMax <= panMin) panMax = panMin + 0.1;
+    applyRanges(); syncFovSlider();
   }catch(_){}
+};
+/* テキストボックスの幅を、入力されている数値の桁数に合わせる */
+function fitNumBox(el){
+  if(!el) return;
+  const n = Math.max(1, String(el.value || "").length);
+  el.style.width = "calc(" + n + "ch + 16px)";
 }
 function applyRanges(){
   const ss = document.getElementById("sizeSlider"); if(ss) ss.max = String(sizeMax);
@@ -424,6 +429,7 @@ function applyRanges(){
   if(ps){ ps.min = String(panMin); ps.max = String(panMax); }
   const pn = document.getElementById("panMin"); if(pn && document.activeElement !== pn) pn.value = String(panMin);
   const px = document.getElementById("panMax"); if(px && document.activeElement !== px) px.value = String(panMax);
+  fitNumBox(sm); fitNumBox(pn); fitNumBox(px);
 }
 function effCamDist(){
   return viewCamDist > 0 ? viewCamDist : 3.5;
@@ -480,6 +486,9 @@ document.getElementById("panSlider").addEventListener("input", (e)=>{
 });
 document.getElementById("panSlider").addEventListener("pointerdown", ()=>{ panSliding = true; });
 window.addEventListener("pointerup", ()=>{ panSliding = false; });
+document.getElementById("sizeMax").addEventListener("input", (e)=> fitNumBox(e.target));
+document.getElementById("panMin").addEventListener("input", (e)=> fitNumBox(e.target));
+document.getElementById("panMax").addEventListener("input", (e)=> fitNumBox(e.target));
 document.getElementById("sizeMax").addEventListener("change", (e)=>{
   const v = parseFloat(e.target.value);
   if(isFinite(v)) sizeMax = Math.min(100, Math.max(0.5, v));
