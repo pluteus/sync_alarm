@@ -15,7 +15,8 @@
   #fovBar .fov-row input[type="range"]{flex:1 1 90px;min-width:0}
   #fovBar .fov-row input[type="number"]{flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
   #fovBar input[type=range]{width:46vw;accent-color:#f5a623}
-    #fovBar::after{content:"⋮";position:absolute;right:3px;top:50%;transform:translateY(-50%);color:#5b6a8c;font-size:16px;pointer-events:none}
+    #fovBar::after{content:"⋮";position:absolute;right:3px;bottom:2px;color:#5b6a8c;font-size:16px;pointer-events:none}
+    #fovBar::before{content:"⋮";position:absolute;left:3px;bottom:2px;color:#5b6a8c;font-size:16px;pointer-events:none}
   #fovVal{min-width:34px;text-align:right;color:#e8edf7}
 </style>
 <script type="importmap">
@@ -511,7 +512,7 @@ document.getElementById("panMax").addEventListener("change", (e)=>{
   viewDirty = true; applyTransform(); scheduleViewWrite();
   saveRanges(); applyRanges(); syncFovSlider();
 });
-/* スライダーウィンドウ：余白のドラッグで移動、端（右端・下端）のスワイプでリサイズ。位置と幅は端末ごとに保存する */
+/* スライダーウィンドウ：余白のドラッグで移動、端（左右端・下端）のスワイプでリサイズ。位置と幅は端末ごとに保存する */
 function makeBarMovable(bar){
   const key = "holoBarPos";
   try{
@@ -520,35 +521,43 @@ function makeBarMovable(bar){
       if(typeof s.left === "number") bar.style.left = s.left + "px";
       if(typeof s.top === "number") bar.style.top = s.top + "px";
       if(typeof s.width === "number") bar.style.width = s.width + "px";
-      if(s.left != null || s.top != null) bar.style.transform = "none";
+      if(s.left != null || s.top != null){ bar.style.transform = "none"; bar.style.bottom = "auto"; }
     }
   }catch(_){}
   const save = ()=>{
     const r = bar.getBoundingClientRect();
     try{ localStorage.setItem(key, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) })); }catch(_){}
   };
-  let mode = "", sx = 0, sy = 0, sl = 0, st = 0, sw = 0, onRight = false, onBottom = false;
+  let mode = "", sx = 0, sy = 0, sl = 0, st = 0, sw = 0, onRight = false, onLeft = false, onBottom = false;
   bar.addEventListener("pointerdown", (e)=>{
     if(e.target.closest("input,button")) return;
     const r = bar.getBoundingClientRect();
     onRight = e.clientX >= r.right - 18;
+    onLeft = e.clientX <= r.left + 18;
     onBottom = e.clientY >= r.bottom - 18;
-    mode = (onRight || onBottom) ? "resize" : "move";
+    mode = (onRight || onLeft || onBottom) ? "resize" : "move";
     sx = e.clientX; sy = e.clientY; sl = r.left; st = r.top; sw = r.width;
+    // CSSの bottom 指定が残っていると top と両立して縦に伸びるため、現在位置を固定してから動かす
+    bar.style.transform = "none";
+    bar.style.bottom = "auto";
+    bar.style.left = sl + "px";
+    bar.style.top = st + "px";
     try{ bar.setPointerCapture(e.pointerId); }catch(_){}
     e.preventDefault();
   });
   bar.addEventListener("pointermove", (e)=>{
     if(!mode) return;
     if(mode === "move"){
-      bar.style.transform = "none";
       bar.style.left = Math.max(0, Math.min(innerWidth - 60, sl + e.clientX - sx)) + "px";
       bar.style.top = Math.max(0, Math.min(innerHeight - 30, st + e.clientY - sy)) + "px";
     } else {
       let dw = 0;
       if(onRight) dw += e.clientX - sx;
+      if(onLeft) dw -= e.clientX - sx;
       if(onBottom) dw += e.clientY - sy;
-      bar.style.width = Math.max(220, Math.min(innerWidth - 8, sw + dw)) + "px";
+      const w = Math.max(220, Math.min(innerWidth - 8, sw + dw));
+      bar.style.width = w + "px";
+      if(onLeft) bar.style.left = (sl + (sw - w)) + "px"; // 右端を固定して左へ伸縮する
     }
   });
   const end = ()=>{ if(mode){ mode = ""; save(); } };
