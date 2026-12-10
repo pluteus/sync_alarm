@@ -28,7 +28,6 @@
             android:id="@+id/settingsCloseBtn"
             android:layout_width="46dp"
             android:layout_height="46dp"
-            android:minWidth="0dp"
             android:text="✕"
             android:textSize="17sp" />
     </LinearLayout>
@@ -46,7 +45,6 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:minWidth="0dp"
             android:text="標準"
             android:textSize="12.5sp" />
 
@@ -55,7 +53,6 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:minWidth="0dp"
             android:text="許可"
             android:textSize="12.5sp" />
 
@@ -64,7 +61,6 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:minWidth="0dp"
             android:text="端末"
             android:textSize="12.5sp" />
 
@@ -73,7 +69,6 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:minWidth="0dp"
             android:text="言語"
             android:textSize="12.5sp" />
 
@@ -82,7 +77,6 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:minWidth="0dp"
             android:text="ホロ"
             android:textSize="12.5sp" />
     </LinearLayout>
@@ -370,7 +364,6 @@
                     android:id="@+id/holoFlipBtn"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minWidth="0dp"
                     android:text="上下反転：OFF" />
 
                 <TextView
@@ -392,7 +385,6 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:minWidth="0dp"
                         android:text="正面"
                         android:textSize="12.5sp" />
 
@@ -401,7 +393,6 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:minWidth="0dp"
                         android:text="背面"
                         android:textSize="12.5sp" />
 
@@ -410,7 +401,6 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:minWidth="0dp"
                         android:text="右側"
                         android:textSize="12.5sp" />
 
@@ -419,7 +409,6 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:minWidth="0dp"
                         android:text="左側"
                         android:textSize="12.5sp" />
 
@@ -428,7 +417,6 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:minWidth="0dp"
                         android:text="頭上"
                         android:textSize="12.5sp" />
                 </LinearLayout>

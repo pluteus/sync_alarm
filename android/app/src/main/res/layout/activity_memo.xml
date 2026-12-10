@@ -21,7 +21,6 @@
             android:id="@+id/memoToKbdBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
             android:text="⌨️"
             android:textSize="15sp" />
 
@@ -30,7 +29,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:minWidth="0dp"
             android:text="⧉"
             android:textSize="15sp" />
 
@@ -39,7 +37,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:minWidth="0dp"
             android:text="✂"
             android:textSize="15sp" />
 
@@ -48,7 +45,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:minWidth="0dp"
             android:text="📋"
             android:textSize="15sp" />
 
@@ -57,7 +53,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:minWidth="0dp"
             android:text="↩"
             android:textSize="15sp" />
 
@@ -66,7 +61,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:minWidth="0dp"
             android:text="↪"
             android:textSize="15sp" />
 
@@ -75,7 +69,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:minWidth="0dp"
             android:text="小数"
             android:textSize="12sp" />
 
@@ -92,7 +85,6 @@
             android:layout_width="46dp"
             android:layout_height="46dp"
             android:layout_marginStart="8dp"
-            android:minWidth="0dp"
             android:text="✕"
             android:textSize="17sp" />
     </LinearLayout>

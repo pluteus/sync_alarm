@@ -22,6 +22,9 @@ object MemoStore {
     /** ズーム倍率（全端末共通）。fontSp は 18f × zoom で決まる。 */
     var zoom: Float = 1f
         private set
+    /** メモ画面の回転角（0/90/180/270、全端末共通）。 */
+    var rot: Int = 0
+        private set
 
     private var dirty = false
     private var lastSent: String = ""
@@ -54,6 +57,7 @@ object MemoStore {
         lastSentCaret = caret
         zoom = p.getFloat("zoom", p.getFloat("fontSp", 18f) / 18f).coerceIn(0.6f, 4f)
         fontSp = 18f * zoom
+        rot = ((p.getInt("rot", 0) % 360) + 360) % 360
         resetHistory()
         reg = doc.addSnapshotListener { snap, _ ->
             if (snap == null || !snap.exists()) return@addSnapshotListener
@@ -69,6 +73,15 @@ object MemoStore {
                 if (nz != zoom) {
                     zoom = nz
                     fontSp = 18f * nz
+                    persist(ctx)
+                    onRemoteUpdate?.invoke()
+                }
+            }
+            val rr = snap.getLong("rot")?.toInt()
+            if (rr != null) {
+                val nr = ((rr % 360) + 360) % 360
+                if (nr != rot) {
+                    rot = nr
                     persist(ctx)
                     onRemoteUpdate?.invoke()
                 }
@@ -103,7 +116,7 @@ object MemoStore {
     }
 
     private fun persist(ctx: Context) {
-        prefs(ctx).edit().putString("text", text).putFloat("fontSp", fontSp).putFloat("zoom", zoom).apply()
+        prefs(ctx).edit().putString("text", text).putFloat("fontSp", fontSp).putFloat("zoom", zoom).putInt("rot", rot).apply()
     }
 
     fun setLocal(ctx: Context, newText: String, newCaret: Int) {
@@ -269,5 +282,23 @@ object MemoStore {
         }
         pendingZoom = r
         handler.postDelayed(r, 400)
+    }
+
+    /** メモ画面の回転角を変えて全端末へ同期する。 */
+    fun setRot(ctx: Context, deg: Int) {
+        val nd = ((deg % 360) + 360) % 360
+        if (nd == rot) return
+        rot = nd
+        persist(ctx)
+        val uid = Repo.uid() ?: return
+        val doc = Repo.memoDoc(uid) ?: return
+        doc.set(
+            mapOf(
+                "rot" to nd,
+                "updatedBy" to deviceId,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ),
+            SetOptions.merge()
+        )
     }
 }

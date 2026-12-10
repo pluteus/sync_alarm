@@ -17,7 +17,6 @@
             android:id="@+id/kbdToMemoBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
             android:text="📝"
             android:textSize="15sp" />
 
@@ -26,7 +25,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:minWidth="0dp"
             android:text="⧉"
             android:textSize="15sp" />
 
@@ -35,7 +33,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:minWidth="0dp"
             android:text="✂"
             android:textSize="15sp" />
 
@@ -44,7 +41,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:minWidth="0dp"
             android:text="📋"
             android:textSize="15sp" />
 
@@ -57,7 +53,6 @@
             android:id="@+id/kbdCloseBtn"
             android:layout_width="46dp"
             android:layout_height="46dp"
-            android:minWidth="0dp"
             android:text="✕"
             android:textSize="17sp" />
     </LinearLayout>
@@ -89,7 +84,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:minWidth="0dp"
             android:text="🎤"
             android:textSize="17sp" />
     </LinearLayout>
@@ -99,7 +93,6 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:minWidth="0dp"
         android:text="行を削除"
         android:textSize="13sp" />
 </LinearLayout>

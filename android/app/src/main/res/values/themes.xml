@@ -17,6 +17,12 @@
     <style name="Widget.SyncAlarm.Button" parent="Widget.AppCompat.Button">
         <item name="android:background">@drawable/icon_btn_bg</item>
         <item name="android:textColor">@color/text</item>
+        <item name="android:minWidth">44dp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:paddingLeft">14dp</item>
+        <item name="android:paddingRight">14dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
     </style>
 
     <style name="Theme.SyncAlarm.AlertDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">

@@ -15,7 +15,6 @@
         android:layout_height="48dp"
         android:layout_gravity="top|end"
         android:layout_margin="10dp"
-        android:minWidth="0dp"
         android:text="✕"
         android:textSize="17sp" />
 

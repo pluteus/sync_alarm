@@ -234,7 +234,12 @@ class MemoActivity : AppCompatActivity() {
     }
 
     private fun rotateScreen(dir: Int) {
-        rotStep = (rotStep + dir + 4) % 4
+        MemoStore.setRot(this, MemoStore.rot + dir * 90)
+        applyOrientation()
+    }
+
+    private fun applyOrientation() {
+        rotStep = ((MemoStore.rot / 90) % 4 + 4) % 4
         requestedOrientation = when (rotStep) {
             1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             2 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
@@ -263,6 +268,7 @@ class MemoActivity : AppCompatActivity() {
             try { edit.setSelection(pos) } catch (e: Exception) { /* 範囲外は無視 */ }
         }
         if (!edit.isFocused) edit.requestFocus() // キャレットを表示する（キーボードは出ない設定済み）
+        applyOrientation()
         edit.post { rebuildResults() }
     }
 

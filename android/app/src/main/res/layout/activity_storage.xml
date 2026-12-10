@@ -38,7 +38,6 @@
             android:id="@+id/storageBgmBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
             android:text="🎵 BGM再生"
             android:textSize="12.5sp" />
 
@@ -47,7 +46,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:enabled="false"
-            android:minWidth="0dp"
             android:text="再アップ"
             android:textSize="12.5sp" />
 
@@ -56,7 +54,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:enabled="false"
-            android:minWidth="0dp"
             android:text="削除"
             android:textSize="12.5sp" />
 
@@ -64,7 +61,6 @@
             android:id="@+id/storageCloseBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
             android:text="✕"
             android:textSize="15sp" />
     </LinearLayout>

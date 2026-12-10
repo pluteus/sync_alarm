@@ -47,6 +47,5 @@
         android:id="@+id/editBtn"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:minWidth="0dp"
         android:text="編集" />
 </LinearLayout>

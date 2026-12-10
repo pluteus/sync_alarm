@@ -170,6 +170,10 @@ class KeyboardActivity : AppCompatActivity() {
         var lx = 0f
         var ly = 0f
         var tracking = false
+        // 枠外2本指ツイスト：メモ画面の回転（全端末共通）
+        val twistDetector = TwistDetector { dir ->
+            MemoStore.setRot(this@KeyboardActivity, MemoStore.rot + dir * 90)
+        }
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 // 枠外ピンチ：メモのズーム（倍率は全端末共通）
@@ -178,6 +182,7 @@ class KeyboardActivity : AppCompatActivity() {
             }
         })
         binding.kbdRoot.setOnTouchListener { _, ev ->
+            twistDetector.onTouch(ev)
             scaleDetector.onTouchEvent(ev)
             if (scaleDetector.isInProgress) {
                 tracking = false
