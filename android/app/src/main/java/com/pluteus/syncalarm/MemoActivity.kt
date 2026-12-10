@@ -1,5 +1,9 @@
 package com.pluteus.syncalarm
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.text.Editable
@@ -32,6 +36,14 @@ class MemoActivity : AppCompatActivity() {
         binding = ActivityMemoBinding.inflate(layoutInflater)
         setContentView(binding.root)
         MemoStore.start(this)
+
+        binding.memoToKbdBtn.setOnClickListener {
+            startActivity(Intent(this, KeyboardActivity::class.java))
+            finish()
+        }
+        binding.memoCopyBtn.setOnClickListener { copyLine() }
+        binding.memoCutBtn.setOnClickListener { cutLine() }
+        binding.memoPasteBtn.setOnClickListener { pasteAtCaret() }
 
         val edit = binding.memoEdit
         edit.showSoftInputOnFocus = false // OSキーボードを出さない（入力はキーボード画面から）
@@ -357,6 +369,46 @@ class MemoActivity : AppCompatActivity() {
         if (nw > cur) {
             binding.memoResultsScroll.layoutParams = binding.memoResultsScroll.layoutParams.apply { width = nw }
             Prefs.setMemoResW(this, nw / density)
+        }
+    }
+
+    // ---- 行単位のコピー／切り取り／貼り付け（キーボード画面と共通の操作） ----
+    private fun memoLineRange(): Pair<Int, Int> {
+        val text = MemoStore.text
+        val caret = MemoStore.caret.coerceIn(0, text.length)
+        val start = if (caret <= 0) 0 else text.lastIndexOf('\n', caret - 1) + 1
+        var end = text.indexOf('\n', caret)
+        if (end < 0) end = text.length
+        return start to end
+    }
+
+    private fun clipboard() = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+    private fun copyLine() {
+        val r = memoLineRange()
+        clipboard().setPrimaryClip(
+            ClipData.newPlainText("memo", MemoStore.text.substring(r.first, r.second))
+        )
+    }
+
+    private fun cutLine() {
+        val r = memoLineRange()
+        clipboard().setPrimaryClip(
+            ClipData.newPlainText("memo", MemoStore.text.substring(r.first, r.second))
+        )
+        MemoStore.setLocal(this, MemoStore.text.substring(0, r.first) + MemoStore.text.substring(r.second), r.first)
+        refreshFromStore()
+    }
+
+    private fun pasteAtCaret() {
+        val clip = clipboard().primaryClip ?: return
+        if (clip.itemCount == 0) return
+        val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+        if (text.isNotEmpty()) {
+            val t = MemoStore.text
+            val c = MemoStore.caret.coerceIn(0, t.length)
+            MemoStore.setLocal(this, t.substring(0, c) + text + t.substring(c), c + text.length)
+            refreshFromStore()
         }
     }
 }

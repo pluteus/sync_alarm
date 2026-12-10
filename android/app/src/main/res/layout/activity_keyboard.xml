@@ -12,9 +12,45 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <Button
+            android:id="@+id/kbdToMemoBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:text="📝"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/kbdCopyBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="⧉"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/kbdCutBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="✂"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/kbdPasteBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="📋"
+            android:textSize="15sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
             android:text="⌨️ 共有キーボード"
             android:textColor="@color/text"
             android:textSize="16sp"
@@ -38,25 +74,6 @@
             android:textSize="17sp" />
     </LinearLayout>
 
-    <HorizontalScrollView
-        android:id="@+id/kbdLineScroll"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/card_bg"
-        android:scrollbars="none">
-
-        <TextView
-            android:id="@+id/kbdLine"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="56dp"
-            android:gravity="center_vertical"
-            android:padding="12dp"
-            android:textColor="@color/text"
-            android:textSize="20sp" />
-    </HorizontalScrollView>
-
     <Button
         android:id="@+id/kbdDelLineBtn"
         android:layout_width="wrap_content"
@@ -66,55 +83,36 @@
         android:text="行を削除"
         android:textSize="13sp" />
 
-    <EditText
-        android:id="@+id/kbdOsInput"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/card_bg"
-        android:gravity="center_vertical"
-        android:hint="ここに入力（OSキーボード）"
-        android:imeOptions="actionNext"
-        android:inputType="text"
-        android:maxLines="1"
-        android:minHeight="56dp"
-        android:padding="12dp"
-        android:textColor="@color/text"
-        android:textColorHint="@color/muted"
-        android:textSize="20sp"
-        android:visibility="gone" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/tabOs"
+        <EditText
+            android:id="@+id/kbdOsInput"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:minWidth="0dp"
-            android:text="OSキーボード"
-            android:textSize="14sp" />
+            android:background="@drawable/card_bg"
+            android:gravity="center_vertical"
+            android:hint="ここに入力（OSキーボード）"
+            android:imeOptions="actionNext"
+            android:inputType="text"
+            android:maxLines="1"
+            android:minHeight="56dp"
+            android:padding="12dp"
+            android:textColor="@color/text"
+            android:textColorHint="@color/muted"
+            android:textSize="20sp" />
 
         <Button
-            android:id="@+id/tabBoard"
-            android:layout_width="0dp"
+            android:id="@+id/kbdMicBtn"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_marginStart="8dp"
             android:minWidth="0dp"
-            android:text="キーボード（ABC＋123）"
-            android:textSize="14sp" />
+            android:text="🎤"
+            android:textSize="17sp" />
     </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/kbdBoard"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="10dp"
-        android:layout_weight="1"
-        android:orientation="vertical" />
 </LinearLayout>

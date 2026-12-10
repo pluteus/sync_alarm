@@ -276,7 +276,7 @@ class MainActivity : AppCompatActivity() {
                     "flip" to flip,
                     "motion" to null,
                     "prep" to null,
-                    "view" to mapOf("rotY" to 0.0, "camDist" to camDist, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to 32.0, "scale" to 1.0),
+                    "view" to mapOf("rotY" to 0.0, "camDist" to camDist, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to ((curView?.get("topFov") as? Number)?.toDouble() ?: 32.0), "scale" to 1.0),
                     "viewBy" to Prefs.deviceId(this@MainActivity),
                     "startedBy" to Prefs.deviceName(this@MainActivity),
                     "updatedAt" to FieldValue.serverTimestamp()
