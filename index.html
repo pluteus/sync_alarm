@@ -159,6 +159,7 @@
   #holoFovBar .fov-row input[type="range"]{flex:1 1 90px;min-width:0}
   #holoFovBar .fov-row input[type="number"]{flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
   #holoFovBar input[type=range]{width:min(46vw,300px);accent-color:var(--accent)}
+  #holoFovBar::after{content:"⋮";position:absolute;right:3px;top:50%;transform:translateY(-50%);color:#5b6a8c;font-size:16px;pointer-events:none}
   #holoFovVal{min-width:34px;text-align:right;color:var(--text)}
   /* モーダル共通 */
   .modal-overlay{position:fixed;inset:0;background:rgba(3,5,14,.72);z-index:40;display:none;align-items:flex-end;justify-content:center;padding:0}
@@ -1401,6 +1402,10 @@ function memoRenderViews(){
   if($("memoOverlay").classList.contains("show") && ta.value === memoStr && ta.selectionStart !== memoCaretPos){
     try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
   }
+  // メモ画面ではキャレット位置が見えるように入力欄へフォーカスを当てておく（inputmode="none" なのでキーボードは出ない）
+  if($("memoOverlay").classList.contains("show") && document.activeElement !== ta){
+    try{ ta.focus({ preventScroll: true }); }catch(_){}
+  }
   if($("kbdOverlay").classList.contains("show")){
     // OS入力欄にフォーカスがあっても、この端末で操作していない間はリモートのキャレット・行を反映する
     if(document.activeElement !== $("kbdOsInput") || Date.now() - memoLastLocalCaretAt > 1000) syncOsInput(false);
@@ -1600,12 +1605,29 @@ function memoSyncScroll(){
   $("memoResults").scrollTop = ta.scrollTop;
 }
 /* メモ画面（キーボードなし・タッチジェスチャー：スクロール＋ピンチで文字サイズ） */
-let memoFontPx = parseInt(localStorage.getItem("syncAlarm.memoFont") || "18", 10) || 18;
+/* ズーム倍率は全端末共通（state/memo の zoom で同期）。文字サイズは倍率から決まる */
+let memoZoom = 1;
+let memoFontPx = 18;
+function memoApplyZoom(){
+  memoFontPx = Math.max(10, Math.min(64, Math.round(18 * memoZoom)));
+  const ta = $("memoText");
+  if(ta) ta.style.fontSize = memoFontPx + "px";
+}
+let memoZoomTimer = null;
+function memoScheduleZoomWrite(){
+  if(memoZoomTimer) clearTimeout(memoZoomTimer);
+  memoZoomTimer = setTimeout(()=>{
+    memoZoomTimer = null;
+    if(!fb || !user) return;
+    const { fsM } = fb; const r = refs();
+    fsM.setDoc(r.memoDoc, { zoom: memoZoom, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true }).catch(()=>{});
+  }, 400);
+}
 function openMemo(){
   memoCaretPos = Math.min(memoCaretPos, memoStr.length);
   $("memoOverlay").classList.add("show");
   const ta = $("memoText");
-  ta.style.fontSize = memoFontPx + "px";
+  memoApplyZoom();
   if(ta.value !== memoStr) ta.value = memoStr;
   try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
   memoSetSyncState(memoDirty ? "同期待ち…" : "同期済み");
@@ -1662,9 +1684,9 @@ $("memoText").addEventListener("scroll", memoSyncScroll);
     if(e.touches.length === 2 && pinchDist > 0){
       const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
       if(Math.abs(d - pinchDist) > 24){
-        memoFontPx = Math.max(12, Math.min(44, memoFontPx + (d > pinchDist ? 2 : -2)));
-        ta.style.fontSize = memoFontPx + "px";
-        try{ localStorage.setItem("syncAlarm.memoFont", String(memoFontPx)); }catch(_){}
+        memoZoom = Math.max(0.6, Math.min(4, (memoFontPx + (d > pinchDist ? 2 : -2)) / 18));
+        memoApplyZoom();
+        memoScheduleZoomWrite();
         memoRenderCalc();
         pinchDist = d;
       }
@@ -1919,17 +1941,37 @@ function kbdMoveLine(d){
   memoSetCaret(np + Math.min(col, lines[nl].length));
   syncOsInput(false);
 }
-/* 入力エリアの「枠外」でのスワイプ：キャレットを上下左右に移動する（入力欄やボタンの上は対象外） */
+/* 入力エリアの「枠外」でのジェスチャー（入力欄やボタンの上は対象外）：
+   スワイプ＝キャレットを上下左右に移動、ピンチ＝メモのズーム（倍率は全端末共通） */
 (function(){
   const ovl = $("kbdOverlay");
-  let tracking = false, lx = 0, ly = 0;
+  const pts = new Map();
+  let lx = 0, ly = 0, pinchStart = 0, pinchZoom = 1;
   ovl.addEventListener("pointerdown", (e)=>{
-    if(e.target.closest("input,button,textarea")){ tracking = false; return; }
-    tracking = true; lx = e.clientX; ly = e.clientY;
+    if(e.target.closest("input,button,textarea")) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     ovl.style.touchAction = "none";
+    if(pts.size === 1){
+      lx = e.clientX; ly = e.clientY;
+      syncOsInput(true); // 入力欄にフォーカスを戻し、キャレットが見える状態で始める
+    } else if(pts.size === 2){
+      const q = [...pts.values()];
+      pinchStart = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
+      pinchZoom = memoZoom;
+    }
   });
   ovl.addEventListener("pointermove", (e)=>{
-    if(!tracking) return;
+    if(!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if(pts.size === 2 && pinchStart > 0){
+      const q = [...pts.values()];
+      const d = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
+      memoZoom = Math.min(4, Math.max(0.6, pinchZoom * d / pinchStart));
+      memoApplyZoom();
+      memoScheduleZoomWrite();
+      return;
+    }
+    if(pts.size !== 1) return;
     let dx = e.clientX - lx, dy = e.clientY - ly, moved = false;
     while(dx >= 24){ memoSetCaret(memoCaretPos + 1); lx += 24; dx -= 24; moved = true; }
     while(dx <= -24){ memoSetCaret(memoCaretPos - 1); lx -= 24; dx += 24; moved = true; }
@@ -1937,7 +1979,11 @@ function kbdMoveLine(d){
     while(dy <= -38){ kbdMoveLine(-1); ly -= 38; dy += 38; moved = true; }
     if(moved) syncOsInput(false);
   });
-  const end = ()=>{ tracking = false; ovl.style.touchAction = ""; };
+  const end = (e)=>{
+    pts.delete(e.pointerId);
+    if(pts.size === 0){ ovl.style.touchAction = ""; pinchStart = 0; }
+    if(pts.size === 1){ const q = [...pts.values()][0]; lx = q.x; ly = q.y; }
+  };
   ovl.addEventListener("pointerup", end);
   ovl.addEventListener("pointercancel", end);
 })();
@@ -2565,6 +2611,11 @@ async function onSignedIn(){
     if(d.updatedBy === deviceId){ // 自分の書き込みのエコー
       if(remoteCaret !== null) memoLastSentCaret = remoteCaret;
       return;
+    }
+    // ズーム倍率の同期（本文・キャレットとは独立に取り込む）
+    if(typeof d.zoom === "number" && isFinite(d.zoom)){
+      const nz = Math.min(4, Math.max(0.6, d.zoom));
+      if(nz !== memoZoom){ memoZoom = nz; memoApplyZoom(); memoRenderCalc(); }
     }
     if(typeof d.text === "string" && d.text !== memoLastSent){
       if(memoDirty) return; // 自分が編集中なら自分の内容を優先する（書き込み完了後に相手側が取り込む）
@@ -3549,70 +3600,49 @@ $("holoPanMax").addEventListener("change", (e)=>{
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
   holoSaveRanges(); holoApplyRanges(); holoSyncFovSlider();
 });
-/* スライダーウィンドウ：余白部分のドラッグで移動、2本指ピンチでリサイズ（位置と幅は端末ごとに保存） */
+/* スライダーウィンドウ：余白のドラッグで移動、端（右端・下端）のスワイプでリサイズ。位置と幅は端末ごとに保存する */
 function makeBarMovable(bar){
-  if(!bar || bar.dataset.movable) return;
-  bar.dataset.movable = "1";
+  const key = "holoBarPos";
   try{
-    const saved = JSON.parse(localStorage.getItem("holoBarPos") || "null");
-    if(saved && typeof saved.left === "number" && typeof saved.top === "number"){
-      bar.style.left = saved.left + "px";
-      bar.style.top = saved.top + "px";
-      bar.style.bottom = "auto";
-      bar.style.transform = "none";
-      if(saved.width) bar.style.width = saved.width + "px";
+    const s = JSON.parse(localStorage.getItem(key) || "null");
+    if(s){
+      if(typeof s.left === "number") bar.style.left = s.left + "px";
+      if(typeof s.top === "number") bar.style.top = s.top + "px";
+      if(typeof s.width === "number") bar.style.width = s.width + "px";
+      if(s.left != null || s.top != null) bar.style.transform = "none";
     }
   }catch(_){}
-  const pts = new Map();
-  let dragging = false, startDist = 0, startWidth = 0, startLeft = 0, startTop = 0, startCx = 0, startCy = 0;
-  function parentRect(){
-    return bar.offsetParent ? bar.offsetParent.getBoundingClientRect() : { left: 0, top: 0 };
-  }
-  function savePos(){
-    const r = bar.getBoundingClientRect(); const p = parentRect();
-    try{ localStorage.setItem("holoBarPos", JSON.stringify({ left: r.left - p.left, top: r.top - p.top, width: r.width })); }catch(_){}
-  }
+  const save = ()=>{
+    const r = bar.getBoundingClientRect();
+    try{ localStorage.setItem(key, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) })); }catch(_){}
+  };
+  let mode = "", sx = 0, sy = 0, sl = 0, st = 0, sw = 0, onRight = false, onBottom = false;
   bar.addEventListener("pointerdown", (e)=>{
-    if(e.target.closest("input,button")) return; // スライダーや入力欄の操作は妨げない
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if(e.target.closest("input,button")) return;
+    const r = bar.getBoundingClientRect();
+    onRight = e.clientX >= r.right - 18;
+    onBottom = e.clientY >= r.bottom - 18;
+    mode = (onRight || onBottom) ? "resize" : "move";
+    sx = e.clientX; sy = e.clientY; sl = r.left; st = r.top; sw = r.width;
     try{ bar.setPointerCapture(e.pointerId); }catch(_){}
-    bar.style.touchAction = "none";
-    const r = bar.getBoundingClientRect(); const p = parentRect();
-    if(pts.size === 1){
-      dragging = true;
-      startLeft = r.left - p.left; startTop = r.top - p.top;
-      startCx = e.clientX; startCy = e.clientY;
-      bar.style.left = startLeft + "px"; bar.style.top = startTop + "px";
-      bar.style.bottom = "auto"; bar.style.transform = "none";
-    } else if(pts.size === 2){
-      const q = [...pts.values()];
-      startDist = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
-      startWidth = r.width;
-      dragging = false;
-    }
     e.preventDefault();
   });
   bar.addEventListener("pointermove", (e)=>{
-    if(!pts.has(e.pointerId)) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if(pts.size === 1 && dragging){
-      bar.style.left = (startLeft + e.clientX - startCx) + "px";
-      bar.style.top = (startTop + e.clientY - startCy) + "px";
-    } else if(pts.size === 2 && startDist > 0){
-      const q = [...pts.values()];
-      const d = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
-      bar.style.width = Math.min(window.innerWidth - 8, Math.max(220, startWidth * d / startDist)) + "px";
+    if(!mode) return;
+    if(mode === "move"){
+      bar.style.transform = "none";
+      bar.style.left = Math.max(0, Math.min(innerWidth - 60, sl + e.clientX - sx)) + "px";
+      bar.style.top = Math.max(0, Math.min(innerHeight - 30, st + e.clientY - sy)) + "px";
+    } else {
+      let dw = 0;
+      if(onRight) dw += e.clientX - sx;
+      if(onBottom) dw += e.clientY - sy;
+      bar.style.width = Math.max(220, Math.min(innerWidth - 8, sw + dw)) + "px";
     }
   });
-  const endBar = (e)=>{
-    if(pts.delete(e.pointerId) && pts.size === 0){
-      dragging = false;
-      bar.style.touchAction = "";
-      savePos();
-    }
-  };
-  bar.addEventListener("pointerup", endBar);
-  bar.addEventListener("pointercancel", endBar);
+  const end = ()=>{ if(mode){ mode = ""; save(); } };
+  bar.addEventListener("pointerup", end);
+  bar.addEventListener("pointercancel", end);
 }
 makeBarMovable($("holoFovBar"));
 function holoResetView(){
