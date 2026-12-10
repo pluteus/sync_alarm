@@ -158,6 +158,21 @@ class KeyboardActivity : AppCompatActivity() {
         }
     }
 
+    private fun syncOsInput() {
+        val edit = binding.kbdOsInput
+        val r = lineRange()
+        val line = MemoStore.text.substring(r.first, r.second)
+        applyingOs = true
+        if (edit.text.toString() != line) edit.setText(line)
+        val off = (MemoStore.caret - r.first).coerceIn(0, line.length)
+        try {
+            edit.setSelection(off)
+        } catch (e: Exception) {
+            // 範囲外は無視
+        }
+        applyingOs = false
+    }
+
     /** 入力欄の上下スワイプでキャレットを行移動する（左右はOS標準機能と競合するため廃止）。 */
     private fun attachCaretSwipe(target: android.view.View, onTap: (MotionEvent) -> Unit) {
         val density = resources.displayMetrics.density
