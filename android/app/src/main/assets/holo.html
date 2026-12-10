@@ -11,7 +11,8 @@
   #status{position:fixed;left:12px;bottom:140px;color:#9fb3c8;font:13px sans-serif;pointer-events:none}
   #fovBar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:5;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid #2b3a5f;border-radius:18px;padding:8px 14px;color:#9fb3c8;font:13px sans-serif}
   #fovBar .fov-row{display:flex;align-items:center;gap:10px}
-  #fovBar .fov-row>span:first-child{width:3.4em;flex:none}
+  #fovBar .fov-row>span:first-child{width:4.4em;flex:none}
+  #fovBar .fov-row input[type="number"]{width:3.6em;flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
   #fovBar input[type=range]{width:46vw;accent-color:#f5a623}
   #fovVal{min-width:34px;text-align:right;color:#e8edf7}
 </style>
@@ -42,6 +43,14 @@
     <span>サイズ</span>
     <input type="range" id="sizeSlider" min="0.4" max="3" step="0.05" value="1">
     <span id="sizeVal">×1</span>
+    <input type="number" id="sizeMax" step="0.5" min="0.5" value="3" title="サイズの最大値">
+  </div>
+  <div class="fov-row">
+    <span>垂直位置</span>
+    <input type="number" id="panMin" step="0.1" value="0" title="垂直位置の最小値">
+    <input type="range" id="panSlider" min="0" max="1" step="0.01" value="0">
+    <input type="number" id="panMax" step="0.1" value="1" title="垂直位置の最大値">
+    <span id="panVal">0.00</span>
   </div>
 </div>
 <script type="module">
@@ -389,6 +398,33 @@ function scheduleViewWrite(){
 let fovSliding = false;
 let sizeSliding = false;
 let distSliding = false;
+let panSliding = false;
+/* スライダーの可動域（端末ごとに保存）：サイズ最大値と垂直位置の最小・最大 */
+let sizeMax = 3, panMin = 0, panMax = 1;
+try{
+  const sm = parseFloat(localStorage.getItem("holoSizeMax"));
+  if(isFinite(sm) && sm >= 0.5) sizeMax = Math.min(100, sm);
+  const pn = parseFloat(localStorage.getItem("holoPanMin"));
+  if(isFinite(pn)) panMin = Math.max(-2, Math.min(3, pn));
+  const px = parseFloat(localStorage.getItem("holoPanMax"));
+  if(isFinite(px)) panMax = Math.max(-2, Math.min(3, px));
+  if(panMax <= panMin){ panMin = 0; panMax = 1; }
+}catch(_){}
+function saveRanges(){
+  try{
+    localStorage.setItem("holoSizeMax", String(sizeMax));
+    localStorage.setItem("holoPanMin", String(panMin));
+    localStorage.setItem("holoPanMax", String(panMax));
+  }catch(_){}
+}
+function applyRanges(){
+  const ss = document.getElementById("sizeSlider"); if(ss) ss.max = String(sizeMax);
+  const sm = document.getElementById("sizeMax"); if(sm && document.activeElement !== sm) sm.value = String(sizeMax);
+  const ps = document.getElementById("panSlider");
+  if(ps){ ps.min = String(panMin); ps.max = String(panMax); }
+  const pn = document.getElementById("panMin"); if(pn && document.activeElement !== pn) pn.value = String(panMin);
+  const px = document.getElementById("panMax"); if(px && document.activeElement !== px) px.value = String(panMax);
+}
 function effCamDist(){
   return viewCamDist > 0 ? viewCamDist : 3.5;
 }
@@ -399,6 +435,7 @@ function applyFlip(){
   if(w) w.style.transform = holoFlip ? "scaleY(-1)" : "";
 }
 function syncFovSlider(){
+  applyRanges();
   const ds = document.getElementById("distSlider");
   const effDist = effCamDist();
   if(ds && !distSliding) ds.value = String(Math.min(12, Math.max(2, effDist)));
@@ -412,6 +449,10 @@ function syncFovSlider(){
   if(ss && !sizeSliding) ss.value = String(viewScale || 1);
   const sv = document.getElementById("sizeVal");
   if(sv) sv.textContent = "×" + parseFloat((viewScale || 1).toFixed(2));
+  const ps = document.getElementById("panSlider");
+  if(ps && !panSliding) ps.value = String(viewPan);
+  const pv = document.getElementById("panVal");
+  if(pv) pv.textContent = viewPan.toFixed(2);
 }
 document.getElementById("distSlider").addEventListener("input", (e)=>{
   viewCamDist = Math.min(12, Math.max(2, Number(e.target.value) || 3.5));
@@ -428,9 +469,37 @@ document.getElementById("fovSlider").addEventListener("input", (e)=>{
 document.getElementById("fovSlider").addEventListener("pointerdown", ()=>{ fovSliding = true; });
 window.addEventListener("pointerup", ()=>{ fovSliding = false; });
 document.getElementById("sizeSlider").addEventListener("input", (e)=>{
-  viewScale = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
+  viewScale = Math.min(sizeMax, Math.max(0.4, Number(e.target.value) || 1));
   viewDirty = true; applyTransform(); scheduleViewWrite();
   syncFovSlider();
+});
+document.getElementById("panSlider").addEventListener("input", (e)=>{
+  viewPan = Math.min(panMax, Math.max(panMin, Number(e.target.value) || 0));
+  viewDirty = true; applyTransform(); scheduleViewWrite();
+  syncFovSlider();
+});
+document.getElementById("panSlider").addEventListener("pointerdown", ()=>{ panSliding = true; });
+window.addEventListener("pointerup", ()=>{ panSliding = false; });
+document.getElementById("sizeMax").addEventListener("change", (e)=>{
+  const v = parseFloat(e.target.value);
+  if(isFinite(v)) sizeMax = Math.min(100, Math.max(0.5, v));
+  saveRanges(); applyRanges(); syncFovSlider();
+});
+document.getElementById("panMin").addEventListener("change", (e)=>{
+  const v = parseFloat(e.target.value);
+  if(isFinite(v)) panMin = Math.max(-2, Math.min(3, v));
+  if(panMax <= panMin) panMax = panMin + 0.1;
+  viewPan = Math.min(panMax, Math.max(panMin, viewPan));
+  viewDirty = true; applyTransform(); scheduleViewWrite();
+  saveRanges(); applyRanges(); syncFovSlider();
+});
+document.getElementById("panMax").addEventListener("change", (e)=>{
+  const v = parseFloat(e.target.value);
+  if(isFinite(v)) panMax = Math.max(-2, Math.min(3, v));
+  if(panMax <= panMin) panMin = panMax - 0.1;
+  viewPan = Math.min(panMax, Math.max(panMin, viewPan));
+  viewDirty = true; applyTransform(); scheduleViewWrite();
+  saveRanges(); applyRanges(); syncFovSlider();
 });
 document.getElementById("sizeSlider").addEventListener("pointerdown", ()=>{ sizeSliding = true; });
 window.addEventListener("pointerup", ()=>{ sizeSliding = false; });
@@ -504,7 +573,7 @@ function attachGestures(el){
       if(H && H.height > 0){
         const pxH = el.clientHeight || window.innerHeight;
         const ratio = (H.visH || H.height * 2) / H.height;
-        viewPan = Math.min(1, Math.max(0, viewPan - ((e.clientY - prev.y) * (holoFlip ? -1 : 1) / pxH) * ratio));
+        viewPan = Math.min(3, Math.max(-2, viewPan - ((e.clientY - prev.y) * (holoFlip ? -1 : 1) / pxH) * ratio));
       }
       viewDirty = true; applyTransform(); scheduleViewWrite();
     } else if(pointers.size === 2){
@@ -520,7 +589,7 @@ function attachGestures(el){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
             // 側面ピンチ＝キャラクターのリサイズ（広げる＝大きく。カメラ位置・画角には影響しない）
-            viewScale = Math.min(3, Math.max(0.4, viewScale * (d / lastDist)));
+            viewScale = Math.min(sizeMax, Math.max(0.4, viewScale * (d / lastDist)));
           }
           viewDirty = true; applyTransform(); scheduleViewWrite();
         } else if(S && (S.position === "front" || S.position === "top") && H && H.height > 0){
@@ -574,12 +643,12 @@ window.HoloApp = {
       if(S.applyView && S.view && !dragging){
         if(typeof S.view.rotY === "number") viewRotY = S.view.rotY;
         if(typeof S.view.camDist === "number") viewCamDist = Math.min(12, Math.max(0, S.view.camDist));
-        if(typeof S.view.pan === "number") viewPan = Math.min(1, Math.max(0, S.view.pan));
+        if(typeof S.view.pan === "number") viewPan = Math.min(3, Math.max(-2, S.view.pan));
         viewOffX = typeof S.view.offX === "number" ? S.view.offX : 0;
         viewOffZ = typeof S.view.offZ === "number" ? S.view.offZ : 0;
         if(typeof S.view.fov === "number") viewFov = Math.min(100, Math.max(20, S.view.fov));
         if(typeof S.view.topFov === "number") viewTopFov = Math.min(90, Math.max(15, S.view.topFov));
-        if(typeof S.view.scale === "number") viewScale = Math.min(3, Math.max(0.4, S.view.scale));
+        if(typeof S.view.scale === "number") viewScale = Math.min(sizeMax, Math.max(0.4, S.view.scale));
       }
       applyTransform();
       if(S.model) await loadModel(S.model);

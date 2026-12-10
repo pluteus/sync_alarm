@@ -299,15 +299,40 @@ class StorageActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun sectionTitle(text: String) {
+    // セクション見出しの全選択チェックボックスと、各行のチェックボックスの対応表
+    private val secHeads = mutableMapOf<String, CheckBox>()
+    private val secRows = mutableMapOf<String, MutableList<CheckBox>>()
+
+    private fun sectionTitle(text: String, kind: String) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, dp(6))
+        }
+        val head = CheckBox(this).apply {
+            setOnCheckedChangeListener { _, checked ->
+                val rows = secRows[kind].orEmpty()
+                for (r in rows) if (r.isChecked != checked) r.isChecked = checked
+                syncSecHead(kind)
+            }
+        }
+        secHeads[kind] = head
+        row.addView(head)
         val tv = TextView(this).apply {
             this.text = text
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(ContextCompat.getColor(this@StorageActivity, R.color.text))
-            setPadding(0, dp(14), 0, dp(6))
         }
-        binding.storageContainer.addView(tv)
+        row.addView(tv)
+        binding.storageContainer.addView(row)
+    }
+
+    /** 見出しの全選択チェックボックスの状態を、そのセクションの行の選択に合わせる。 */
+    private fun syncSecHead(kind: String) {
+        val head = secHeads[kind] ?: return
+        val rows = secRows[kind].orEmpty()
+        head.isChecked = rows.isNotEmpty() && rows.all { it.isChecked }
     }
 
     private fun emptyNote() {
@@ -330,9 +355,11 @@ class StorageActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked ->
                 if (checked) selected.add(keyOf(item.kind, item.name))
                 else selected.remove(keyOf(item.kind, item.name))
+                syncSecHead(item.kind)
                 updateHeadBtns()
             }
         }
+        secRows.getOrPut(item.kind) { mutableListOf() }.add(cb)
         row.addView(cb)
         // ファイル名は横幅いっぱい、はみ出た部分は左右スワイプで確認できる
         val scroll = HorizontalScrollView(this).apply {
@@ -377,9 +404,11 @@ class StorageActivity : AppCompatActivity() {
         c.removeAllViews()
         items.clear()
         selected.clear()
+        secHeads.clear()
+        secRows.clear()
 
         // 曲（BGM）：files/bgm/
-        sectionTitle("🎵 曲（BGM）")
+        sectionTitle("🎵 曲（BGM）", "bgm")
         val bgmNames = Bgm.downloadedNames(this)
         val locals = Prefs.localFiles(this)
         if (bgmNames.isEmpty()) {
@@ -395,9 +424,9 @@ class StorageActivity : AppCompatActivity() {
         }
 
         // モデル（VRM）・モーション（VRMA）：files/holo-cache/
-        sectionTitle("🧍 モデル（VRM）")
+        sectionTitle("🧍 モデル（VRM）", "vrm")
         renderHoloKind("vrm")
-        sectionTitle("💃 モーション（VRMA）")
+        sectionTitle("💃 モーション（VRMA）", "vrma")
         renderHoloKind("vrma")
 
         updateHeadBtns()
