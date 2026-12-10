@@ -90,7 +90,7 @@
   #logList{flex:1;overflow-y:auto;margin:0 12px calc(12px + env(safe-area-inset-bottom));background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;user-select:text;-webkit-user-select:text}
   #logList *{user-select:text;-webkit-user-select:text}
   #storageList{flex:1;overflow-y:auto;margin:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-  .storage-sec{font-size:14px;font-weight:700;margin:14px 0 6px}
+  .storage-sec{font-size:14px;font-weight:700;margin:14px 0 6px;display:flex;align-items:center;gap:8px}
   .storage-sec:first-child{margin-top:0}
   .storage-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
   .storage-row .sname{flex:1;min-width:0;font-size:13.5px;word-break:break-all}
@@ -153,7 +153,8 @@
   #holoStatus{position:absolute;left:0;right:0;bottom:calc(138px + env(safe-area-inset-bottom));text-align:center;color:#aab4cc;font-size:12.5px;z-index:2;pointer-events:none;padding:0 16px}
   #holoFovBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:3;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid var(--line);border-radius:18px;padding:8px 14px;color:#aab4cc;font-size:12.5px}
   #holoFovBar .fov-row{display:flex;align-items:center;gap:10px}
-  #holoFovBar .fov-row>span:first-child{width:3.4em;flex:none}
+  #holoFovBar .fov-row>span:first-child{width:4.4em;flex:none}
+  #holoFovBar .fov-row input[type="number"]{width:3.6em;flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
   #holoFovBar input[type=range]{width:min(46vw,300px);accent-color:var(--accent)}
   #holoFovVal{min-width:34px;text-align:right;color:var(--text)}
   /* モーダル共通 */
@@ -493,6 +494,14 @@
       <span>サイズ</span>
       <input type="range" id="holoSizeSlider" min="0.4" max="3" step="0.05" value="1">
       <span id="holoSizeVal">×1</span>
+      <input type="number" id="holoSizeMax" step="0.5" min="0.5" value="3" title="サイズの最大値">
+    </div>
+    <div class="fov-row">
+      <span>垂直位置</span>
+      <input type="number" id="holoPanMin" step="0.1" value="0" title="垂直位置の最小値">
+      <input type="range" id="holoPanSlider" min="0" max="1" step="0.01" value="0">
+      <input type="number" id="holoPanMax" step="0.1" value="1" title="垂直位置の最大値">
+      <span id="holoPanVal">0.00</span>
     </div>
   </div>
   <div id="holoStatus"></div>
@@ -1093,6 +1102,13 @@ async function storageTapItem(skind, it){
     status.textContent = "モーションを変更しました: " + it.name;
   }
 }
+/* セクション見出しの全選択チェックボックスの状態を行の選択に合わせる */
+function syncStorageHead(st){
+  if(!st.cbs.length){ st.head.checked = false; st.head.indeterminate = false; return; }
+  const n = st.cbs.filter((r)=> r.cb.checked).length;
+  st.head.checked = n === st.cbs.length;
+  st.head.indeterminate = n > 0 && n < st.cbs.length;
+}
 async function renderStorage(){
   const el = $("storageList");
   el.innerHTML = '<p class="sub">読み込み中…</p>';
@@ -1120,7 +1136,21 @@ async function renderStorage(){
       }
     }catch(_){}
     items.sort((x, y)=> x.name.localeCompare(y.name));
-    const head = document.createElement("div"); head.className = "storage-sec"; head.textContent = tx(sec.title);
+    // 見出し左のチェックボックスで、このセクションを全選択／全解除できる
+    const st = { cbs: [], head: null };
+    const head = document.createElement("div"); head.className = "storage-sec";
+    const hcb = document.createElement("input"); hcb.type = "checkbox"; hcb.className = "scheck"; hcb.title = tx("全選択");
+    st.head = hcb;
+    hcb.addEventListener("change", ()=>{
+      for(const rec of st.cbs){
+        rec.cb.checked = hcb.checked;
+        if(hcb.checked) storageSel.add(rec.key); else storageSel.delete(rec.key);
+      }
+      hcb.indeterminate = false;
+      updateStorageHeadBtns();
+    });
+    const htxt = document.createElement("span"); htxt.textContent = tx(sec.title);
+    head.append(hcb, htxt);
     el.appendChild(head);
     if(!items.length){
       const p = document.createElement("p"); p.className = "sub"; p.textContent = tx("保存されているファイルはありません。");
@@ -1133,7 +1163,8 @@ async function renderStorage(){
       storageItems.set(key, { cache: sec.cache, kind: sec.kind, name: it.name, url: it.url, local: it.local });
       const row = document.createElement("div"); row.className = "storage-row";
       const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "scheck";
-      cb.addEventListener("change", ()=>{ if(cb.checked) storageSel.add(key); else storageSel.delete(key); updateStorageHeadBtns(); });
+      st.cbs.push({ cb: cb, key: key });
+      cb.addEventListener("change", ()=>{ if(cb.checked) storageSel.add(key); else storageSel.delete(key); syncStorageHead(st); updateStorageHeadBtns(); });
       // ファイル名は横幅いっぱい、はみ出た部分は左右スワイプで確認できる
       const wrap = document.createElement("div"); wrap.className = "sname-wrap";
       const nm = document.createElement("span"); nm.className = "sname"; nm.textContent = it.name;
@@ -3321,12 +3352,12 @@ function handleHoloState(){
     if(s.view && s.viewBy !== deviceId && !holoDragging){
       viewRotY = typeof s.view.rotY === "number" ? s.view.rotY : 0;
       viewCamDist = typeof s.view.camDist === "number" ? Math.min(12, Math.max(0, s.view.camDist)) : 0;
-      if(typeof s.view.pan === "number") viewPan = Math.min(1, Math.max(0, s.view.pan));
+      if(typeof s.view.pan === "number") viewPan = Math.min(3, Math.max(-2, s.view.pan));
       viewOffX = typeof s.view.offX === "number" ? s.view.offX : 0;
       viewOffZ = typeof s.view.offZ === "number" ? s.view.offZ : 0;
       if(typeof s.view.fov === "number") viewFov = Math.min(100, Math.max(20, s.view.fov));
       if(typeof s.view.topFov === "number") viewTopFov = Math.min(90, Math.max(15, s.view.topFov));
-      if(typeof s.view.scale === "number") viewScale = Math.min(3, Math.max(0.4, s.view.scale));
+      if(typeof s.view.scale === "number") viewScale = Math.min(holoSizeMax, Math.max(0.4, s.view.scale));
       holoApplyTransform();
     }
     if(!holoShowing){ holoEnter(); return; }
@@ -3363,10 +3394,38 @@ function holoScheduleViewWrite(){
 let holoFovSliding = false;
 let holoSizeSliding = false;
 let holoDistSliding = false;
+let holoPanSliding = false;
+/* スライダーの可動域（端末ごとに保存）：サイズ最大値と垂直位置の最小・最大 */
+let holoSizeMax = 3, holoPanMin = 0, holoPanMax = 1;
+try{
+  const sm = parseFloat(localStorage.getItem("holoSizeMax"));
+  if(isFinite(sm) && sm >= 0.5) holoSizeMax = Math.min(100, sm);
+  const pn = parseFloat(localStorage.getItem("holoPanMin"));
+  if(isFinite(pn)) holoPanMin = Math.max(-2, Math.min(3, pn));
+  const px = parseFloat(localStorage.getItem("holoPanMax"));
+  if(isFinite(px)) holoPanMax = Math.max(-2, Math.min(3, px));
+  if(holoPanMax <= holoPanMin){ holoPanMin = 0; holoPanMax = 1; }
+}catch(_){}
+function holoSaveRanges(){
+  try{
+    localStorage.setItem("holoSizeMax", String(holoSizeMax));
+    localStorage.setItem("holoPanMin", String(holoPanMin));
+    localStorage.setItem("holoPanMax", String(holoPanMax));
+  }catch(_){}
+}
+function holoApplyRanges(){
+  const ss = $("holoSizeSlider"); if(ss) ss.max = String(holoSizeMax);
+  const sm = $("holoSizeMax"); if(sm && document.activeElement !== sm) sm.value = String(holoSizeMax);
+  const ps = $("holoPanSlider");
+  if(ps){ ps.min = String(holoPanMin); ps.max = String(holoPanMax); }
+  const pn = $("holoPanMin"); if(pn && document.activeElement !== pn) pn.value = String(holoPanMin);
+  const px = $("holoPanMax"); if(px && document.activeElement !== px) px.value = String(holoPanMax);
+}
 function holoEffCamDist(){
   return viewCamDist > 0 ? viewCamDist : 3.5;
 }
 function holoSyncFovSlider(){
+  holoApplyRanges();
   const ds = $("holoDistSlider");
   const effDist = holoEffCamDist();
   if(ds && !holoDistSliding) ds.value = String(Math.min(12, Math.max(2, effDist)));
@@ -3380,6 +3439,10 @@ function holoSyncFovSlider(){
   if(ss && !holoSizeSliding) ss.value = String(viewScale || 1);
   const sv = $("holoSizeVal");
   if(sv) sv.textContent = "×" + parseFloat((viewScale || 1).toFixed(2));
+  const ps = $("holoPanSlider");
+  if(ps && !holoPanSliding) ps.value = String(viewPan);
+  const pv = $("holoPanVal");
+  if(pv) pv.textContent = viewPan.toFixed(2);
 }
 $("holoDistSlider").addEventListener("input", (e)=>{
   viewCamDist = Math.min(12, Math.max(2, Number(e.target.value) || 3.5));
@@ -3396,12 +3459,40 @@ $("holoFovSlider").addEventListener("input", (e)=>{
 $("holoFovSlider").addEventListener("pointerdown", ()=>{ holoFovSliding = true; });
 window.addEventListener("pointerup", ()=>{ holoFovSliding = false; });
 $("holoSizeSlider").addEventListener("input", (e)=>{
-  viewScale = Math.min(3, Math.max(0.4, Number(e.target.value) || 1));
+  viewScale = Math.min(holoSizeMax, Math.max(0.4, Number(e.target.value) || 1));
   viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
   holoSyncFovSlider();
 });
 $("holoSizeSlider").addEventListener("pointerdown", ()=>{ holoSizeSliding = true; });
 window.addEventListener("pointerup", ()=>{ holoSizeSliding = false; });
+$("holoPanSlider").addEventListener("input", (e)=>{
+  viewPan = Math.min(holoPanMax, Math.max(holoPanMin, Number(e.target.value) || 0));
+  viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  holoSyncFovSlider();
+});
+$("holoPanSlider").addEventListener("pointerdown", ()=>{ holoPanSliding = true; });
+window.addEventListener("pointerup", ()=>{ holoPanSliding = false; });
+$("holoSizeMax").addEventListener("change", (e)=>{
+  const v = parseFloat(e.target.value);
+  if(isFinite(v)) holoSizeMax = Math.min(100, Math.max(0.5, v));
+  holoSaveRanges(); holoApplyRanges(); holoSyncFovSlider();
+});
+$("holoPanMin").addEventListener("change", (e)=>{
+  const v = parseFloat(e.target.value);
+  if(isFinite(v)) holoPanMin = Math.max(-2, Math.min(3, v));
+  if(holoPanMax <= holoPanMin) holoPanMax = holoPanMin + 0.1;
+  viewPan = Math.min(holoPanMax, Math.max(holoPanMin, viewPan));
+  viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  holoSaveRanges(); holoApplyRanges(); holoSyncFovSlider();
+});
+$("holoPanMax").addEventListener("change", (e)=>{
+  const v = parseFloat(e.target.value);
+  if(isFinite(v)) holoPanMax = Math.max(-2, Math.min(3, v));
+  if(holoPanMax <= holoPanMin) holoPanMin = holoPanMax - 0.1;
+  viewPan = Math.min(holoPanMax, Math.max(holoPanMin, viewPan));
+  viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  holoSaveRanges(); holoApplyRanges(); holoSyncFovSlider();
+});
 function holoResetView(){
   viewRotY = 0; viewCamDist = 0; viewFov = 32; viewTopFov = 32; viewScale = 1;
   viewPan = 0;
@@ -3475,7 +3566,7 @@ function holoAttachGestures(el){
       if(H && H.height > 0){
         const pxH = el.clientHeight || window.innerHeight;
         const ratio = (H.visH || H.height * 2) / H.height;
-        viewPan = Math.min(1, Math.max(0, viewPan - ((e.clientY - prev.y) * fy() / pxH) * ratio));
+        viewPan = Math.min(3, Math.max(-2, viewPan - ((e.clientY - prev.y) * fy() / pxH) * ratio));
       }
       viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
     } else if(pointers.size === 2){
@@ -3491,7 +3582,7 @@ function holoAttachGestures(el){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
           } else {
             // 側面ピンチ＝キャラクターのリサイズ（広げる＝大きく。カメラ位置・画角には影響しない）
-            viewScale = Math.min(3, Math.max(0.4, (viewScale || 1) * (d / lastDist)));
+            viewScale = Math.min(holoSizeMax, Math.max(0.4, (viewScale || 1) * (d / lastDist)));
           }
           viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
         } else if((holoPosition === "front" || holoPosition === "top") && H && H.height > 0){
