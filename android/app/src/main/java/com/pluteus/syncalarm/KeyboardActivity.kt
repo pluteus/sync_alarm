@@ -334,7 +334,11 @@ class KeyboardActivity : AppCompatActivity() {
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                 )
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+                // 音声入力の言語は、設定→UIの言語に合わせる
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE,
+                    if (Prefs.lang(this@KeyboardActivity) == "en") "en-US" else "ja-JP"
+                )
             }
             binding.kbdMicBtn.text = "⏺"
             rec.startListening(intent)

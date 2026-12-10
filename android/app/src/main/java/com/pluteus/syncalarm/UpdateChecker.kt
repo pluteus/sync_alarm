@@ -8,51 +8,40 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 /**
  * 起動時に Google Drive の公開フォルダを監視し、新しい APK があればインストールを促す。
- * APK のファイル名にはバージョン番号を含める約束（例: sync-alarm-3.13.apk）。
+ * 更新用ファイルは app-debug.apk（同名が複数あれば更新日時が最新のもの）。
  * 取得・解析に失敗したら静かに何もしない（通常の起動を妨げない）。
  */
 object UpdateChecker {
     private const val FOLDER_ID = "1ihZUiC7i5BtqyaiV8rhmOG2p1UqeRw5w"
+    private const val TARGET_NAME = "app-debug.apk"
 
-    private data class ApkInfo(val name: String, val id: String, val ver: List<Int>)
-
-    private fun parseVersion(s: String): List<Int>? {
-        val m = Regex("""(\d+)\.(\d+)(?:\.(\d+))?""").find(s) ?: return null
-        return listOf(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toIntOrNull() ?: 0)
-    }
-
-    private fun verText(v: List<Int>): String =
-        if (v.size >= 3 && v[2] != 0) "${v[0]}.${v[1]}.${v[2]}" else "${v[0]}.${v[1]}"
-
-    private fun cmp(a: List<Int>, b: List<Int>): Int {
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val d = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
-            if (d != 0) return d
-        }
-        return 0
-    }
+    private data class ApkInfo(val id: String, val modifiedText: String, val modifiedMs: Long)
 
     suspend fun check(ctx: Context) {
         val found = withContext(Dispatchers.IO) { fetchLatest() } ?: return
-        // 現在のバージョンは PackageManager から取る（このプロジェクトでは BuildConfig を生成していない）
-        val curName = try {
-            @Suppress("DEPRECATION")
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
-        } catch (e: Exception) {
-            null
+        val key = found.id + "|" + found.modifiedText
+        if (Prefs.updatePrompted(ctx) == key) return // 同じファイルでは一度だけ促す
+        // 更新日時が解釈でき、インストール済みAPKより古いファイルは促さない
+        if (found.modifiedMs > 0) {
+            val installedAt = try {
+                @Suppress("DEPRECATION")
+                ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
+            } catch (e: Exception) {
+                0L
+            }
+            if (installedAt > 0 && found.modifiedMs <= installedAt) return
         }
-        val cur = curName?.let { parseVersion(it) } ?: return
-        if (cmp(found.ver, cur) <= 0) return
-        val verStr = verText(found.ver)
-        if (Prefs.updatePrompted(ctx) == verStr) return // 同じバージョンでは一度だけ促す
-        Prefs.setUpdatePrompted(ctx, verStr)
-        LogStore.add("読込", "新しいAPK $verStr を検出しました")
+        Prefs.setUpdatePrompted(ctx, key)
+        LogStore.add("読込", "新しいAPK（app-debug.apk）を検出しました")
         AlertDialog.Builder(ctx)
             .setTitle("アップデートがあります")
-            .setMessage("新しいバージョン $verStr（${found.name}）が見つかりました。ダウンロードを開きますか？\n開いた先でAPKをダウンロードし、タップするとインストールできます。")
+            .setMessage("新しい app-debug.apk が見つかりました。ダウンロードを開きますか？\n開いた先でAPKをダウンロードし、タップするとインストールできます。")
             .setPositiveButton("開く") { _, _ ->
                 try {
                     ctx.startActivity(
@@ -65,6 +54,7 @@ object UpdateChecker {
             .show()
     }
 
+    /** フォルダ一覧HTMLから app-debug.apk の最新エントリを拾う。 */
     private fun fetchLatest(): ApkInfo? {
         var conn: HttpURLConnection? = null
         return try {
@@ -76,14 +66,14 @@ object UpdateChecker {
             }
             if (conn.responseCode !in 200..299) return null
             val html = conn.inputStream.bufferedReader().use { it.readText() }
-            // フォルダ一覧HTMLをエントリごとに分け、.apk のファイル名と file/d/ のIDを拾う
             var best: ApkInfo? = null
             for (chunk in html.split("flip-entry")) {
                 val name = Regex("""([^<>"]{1,120}\.apk)""").find(chunk)?.groupValues?.get(1)?.trim() ?: continue
+                if (name != TARGET_NAME) continue
                 val id = Regex("""file/d/([A-Za-z0-9_-]{10,})""").find(chunk)?.groupValues?.get(1) ?: continue
-                val ver = parseVersion(name) ?: continue
-                val info = ApkInfo(name, id, ver)
-                if (best == null || cmp(ver, best!!.ver) > 0) best = info
+                val modText = Regex("""flip-entry-last-modified">\s*<div>([^<]+)</div>""").find(chunk)?.groupValues?.get(1)?.trim() ?: ""
+                val info = ApkInfo(id, modText, parseModified(modText))
+                if (best == null || info.modifiedMs > best!!.modifiedMs) best = info
             }
             best
         } catch (e: Exception) {
@@ -91,5 +81,46 @@ object UpdateChecker {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /** 一覧の「最終更新」表記（"3:19 pm"=今日 / "Yesterday" / "Dec 10, 2026" など）をミリ秒に直す。解釈できなければ0。 */
+    private fun parseModified(text: String): Long {
+        val t = text.trim()
+        if (t.isEmpty()) return 0
+        try {
+            val timeM = Regex("""^(\d{1,2}):(\d{2})\s*([aApP])[mM]$""").find(t)
+            if (timeM != null) {
+                var h = timeM.groupValues[1].toInt() % 12
+                if (timeM.groupValues[3].equals("p", true)) h += 12
+                val cal = Calendar.getInstance()
+                cal.set(Calendar.HOUR_OF_DAY, h)
+                cal.set(Calendar.MINUTE, timeM.groupValues[2].toInt())
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                return cal.timeInMillis
+            }
+            if (t.equals("Yesterday", true)) {
+                val cal = Calendar.getInstance()
+                cal.add(Calendar.DAY_OF_YEAR, -1)
+                return cal.timeInMillis
+            }
+            for (fmt in listOf("MMM d, yyyy", "MMM d", "M/d/yy", "M/d/yyyy")) {
+                try {
+                    val d = SimpleDateFormat(fmt, Locale.US).parse(t) ?: continue
+                    if (fmt == "MMM d") {
+                        val cal = Calendar.getInstance()
+                        cal.time = d
+                        cal.set(Calendar.YEAR, Calendar.getInstance().get(Calendar.YEAR))
+                        return cal.timeInMillis
+                    }
+                    return d.time
+                } catch (e: Exception) {
+                    // 次の形式を試す
+                }
+            }
+        } catch (e: Exception) {
+            // 解釈できなければ0を返す
+        }
+        return 0
     }
 }

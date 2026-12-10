@@ -271,7 +271,7 @@
                 android:layout_marginTop="12dp"
                 android:background="@drawable/card_bg"
                 android:padding="12dp"
-                android:text="Android版は AlarmManager の正確なアラームで鳴らすため、アプリを閉じていても・スリープ中でも鳴ります。再起動後も自動で再スケジュールされます。大事な朝は端末標準アラームの併用もおすすめです。"
+                android:text="Android版は AlarmManager の正確なアラームで鳴らすため、アプリを閉じていても・スリープ中でも鳴ります。再起動後も自動で再スケジュールされます。同期アラームは完全ではないので、特に起床アラームは必ず標準アラームを併用してください！"
                 android:textColor="@color/muted"
                 android:textSize="12.5sp" />
         </LinearLayout>
