@@ -47,6 +47,7 @@ class KeyboardActivity : AppCompatActivity() {
         MemoStore.start(this)
         binding.kbdCloseBtn.setOnClickListener { finish() }
         binding.kbdDelLineBtn.setOnClickListener { deleteCurrentLine() }
+        attachOutsideSwipe()
         binding.kbdToMemoBtn.setOnClickListener {
             startActivity(Intent(this, MemoActivity::class.java))
             finish()
@@ -127,6 +128,72 @@ class KeyboardActivity : AppCompatActivity() {
     }
 
     /** 現在の行をまるごと削除する（どちらの入力モードでも使えるボタン）。 */
+    /** キャレットを1文字分左右に移動する。 */
+    private fun moveCaretChar(d: Int) {
+        val nc = (MemoStore.caret + d).coerceIn(0, MemoStore.text.length)
+        if (nc != MemoStore.caret) MemoStore.setLocal(MemoStore.text, nc)
+    }
+
+    /** キャレットを上下の行へ移動する（列は維持する）。 */
+    private fun moveCaretLine(d: Int) {
+        val lines = MemoStore.text.split("\n")
+        var acc = 0
+        var li = lines.lastIndex
+        var col = 0
+        for (i in lines.indices) {
+            if (MemoStore.caret <= acc + lines[i].length) {
+                li = i
+                col = MemoStore.caret - acc
+                break
+            }
+            acc += lines[i].length + 1
+        }
+        val tl = (li + d).coerceIn(0, lines.lastIndex)
+        if (tl == li) return
+        var start = 0
+        for (i in 0 until tl) start += lines[i].length + 1
+        val nc = start + minOf(col, lines[tl].length)
+        if (nc != MemoStore.caret) MemoStore.setLocal(MemoStore.text, nc)
+    }
+
+    /**
+     * 一行入力エリアの「枠外」（画面の余白）でのスワイプを、キャレットの上下左右移動に割り当てる。
+     * 入力欄やボタンの上のタッチは子ビューが消費するので、ここには届かない。
+     */
+    private fun attachOutsideSwipe() {
+        val density = resources.displayMetrics.density
+        val stepX = 24f * density
+        val stepY = 38f * density
+        var lx = 0f
+        var ly = 0f
+        var tracking = false
+        binding.kbdRoot.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lx = ev.x
+                    ly = ev.y
+                    tracking = true
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!tracking) return@setOnTouchListener false
+                    var dx = ev.x - lx
+                    var dy = ev.y - ly
+                    while (dx >= stepX) { moveCaretChar(1); lx += stepX; dx -= stepX }
+                    while (dx <= -stepX) { moveCaretChar(-1); lx -= stepX; dx += stepX }
+                    while (dy >= stepY) { moveCaretLine(1); ly += stepY; dy -= stepY }
+                    while (dy <= -stepY) { moveCaretLine(-1); ly -= stepY; dy += stepY }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    tracking = false
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     private fun deleteCurrentLine() {
         val t = MemoStore.text
         val r = lineRange()

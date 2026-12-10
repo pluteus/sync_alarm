@@ -510,6 +510,69 @@ document.getElementById("panMax").addEventListener("change", (e)=>{
   viewDirty = true; applyTransform(); scheduleViewWrite();
   saveRanges(); applyRanges(); syncFovSlider();
 });
+/* スライダーウィンドウ：余白部分のドラッグで移動、2本指ピンチでリサイズ（位置と幅は端末ごとに保存） */
+function makeBarMovable(bar){
+  if(!bar || bar.dataset.movable) return;
+  bar.dataset.movable = "1";
+  try{
+    const saved = JSON.parse(localStorage.getItem("holoBarPos") || "null");
+    if(saved && typeof saved.left === "number" && typeof saved.top === "number"){
+      bar.style.left = saved.left + "px";
+      bar.style.top = saved.top + "px";
+      bar.style.bottom = "auto";
+      bar.style.transform = "none";
+      if(saved.width) bar.style.width = saved.width + "px";
+    }
+  }catch(_){}
+  const pts = new Map();
+  let dragging = false, startDist = 0, startWidth = 0, startLeft = 0, startTop = 0, startCx = 0, startCy = 0;
+  function savePos(){
+    const r = bar.getBoundingClientRect();
+    try{ localStorage.setItem("holoBarPos", JSON.stringify({ left: r.left, top: r.top, width: r.width })); }catch(_){}
+  }
+  bar.addEventListener("pointerdown", (e)=>{
+    if(e.target.closest("input,button")) return; // スライダーや入力欄の操作は妨げない
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try{ bar.setPointerCapture(e.pointerId); }catch(_){}
+    bar.style.touchAction = "none";
+    const r = bar.getBoundingClientRect();
+    if(pts.size === 1){
+      dragging = true;
+      startLeft = r.left; startTop = r.top;
+      startCx = e.clientX; startCy = e.clientY;
+      bar.style.left = startLeft + "px"; bar.style.top = startTop + "px";
+      bar.style.bottom = "auto"; bar.style.transform = "none";
+    } else if(pts.size === 2){
+      const q = [...pts.values()];
+      startDist = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
+      startWidth = r.width;
+      dragging = false;
+    }
+    e.preventDefault();
+  });
+  bar.addEventListener("pointermove", (e)=>{
+    if(!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if(pts.size === 1 && dragging){
+      bar.style.left = (startLeft + e.clientX - startCx) + "px";
+      bar.style.top = (startTop + e.clientY - startCy) + "px";
+    } else if(pts.size === 2 && startDist > 0){
+      const q = [...pts.values()];
+      const d = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
+      bar.style.width = Math.min(window.innerWidth - 8, Math.max(220, startWidth * d / startDist)) + "px";
+    }
+  });
+  const endBar = (e)=>{
+    if(pts.delete(e.pointerId) && pts.size === 0){
+      dragging = false;
+      bar.style.touchAction = "";
+      savePos();
+    }
+  };
+  bar.addEventListener("pointerup", endBar);
+  bar.addEventListener("pointercancel", endBar);
+}
+makeBarMovable(document.getElementById("fovBar"));
 document.getElementById("sizeSlider").addEventListener("pointerdown", ()=>{ sizeSliding = true; });
 window.addEventListener("pointerup", ()=>{ sizeSliding = false; });
 function resetView(){
@@ -569,12 +632,12 @@ function attachGestures(el){
         return;
       }
       if(S && S.position === "top" && H && H.height > 0){
-        // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと同じ方向）
+        // 頭上表示のスワイプ：4つのカメラを水平に一斉移動する（指の動きと逆方向＝世界を掴んで動かす感覚）
         const pxH = el.clientHeight || window.innerHeight;
         const scale = (H.visH || H.height * 2) / pxH;
         const lim = Math.max(1, (H.visH || 0) / 2 * 0.95); // 頭上ではキャラが画面外へ出ない範囲に制限する（頭上カメラの見える範囲から決める）
-        viewOffX = Math.min(lim, Math.max(-lim, viewOffX + (e.clientX - prev.x) * scale));
-        viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + (e.clientY - prev.y) * (holoFlip ? -1 : 1) * scale));
+        viewOffX = Math.min(lim, Math.max(-lim, viewOffX - (e.clientX - prev.x) * scale));
+        viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ - (e.clientY - prev.y) * (holoFlip ? -1 : 1) * scale));
         viewDirty = true; applyTransform(); scheduleViewWrite();
         return;
       }
@@ -606,8 +669,9 @@ function attachGestures(el){
           const pxH = el.clientHeight || window.innerHeight;
           const scale = (H.visH || H.height * 2) / pxH;
           const lim = Math.max(H.height * 3, (H.curDist || 0) * 1.35); // カメラより手前にも置けるよう、実際のカメラ距離より大きく取る
-          viewOffX = Math.min(lim, Math.max(-lim, viewOffX + cdx * scale));
-          viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + cdy * (holoFlip ? -1 : 1) * scale));
+          const sgn = S.position === "top" ? -1 : 1; // 頭上表示では指と逆方向に動かす
+          viewOffX = Math.min(lim, Math.max(-lim, viewOffX + sgn * cdx * scale));
+          viewOffZ = Math.min(lim, Math.max(-lim, viewOffZ + sgn * cdy * (holoFlip ? -1 : 1) * scale));
           viewDirty = true; applyTransform(); scheduleViewWrite();
         }
       }
@@ -646,6 +710,8 @@ window.HoloApp = {
     // 距離・画角・サイズのスライダーは頭上表示のときだけ表示する
     const fb = document.getElementById("fovBar");
     if(fb) fb.style.display = S.position === "top" ? "" : "none";
+    // 側面表示ではステータス表示も隠し、キャラクター以外がアクリル板に投影されないようにする
+    if(S.model) statusEl.style.display = S.position === "top" ? "" : "none";
     (async ()=>{
       const h = await ensureEngine();
       if(!h.clock.running) h.clock.start();

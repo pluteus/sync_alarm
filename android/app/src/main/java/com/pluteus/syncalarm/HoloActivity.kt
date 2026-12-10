@@ -54,6 +54,7 @@ class HoloActivity : AppCompatActivity() {
         }.start()
         binding = ActivityHoloBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        hideSystemBars()
 
         val wv = binding.holoWeb
         wv.setBackgroundColor(0xFF000000.toInt())
@@ -387,6 +388,23 @@ class HoloActivity : AppCompatActivity() {
             } catch (e: Exception) {
             }
         }
+    }
+
+    /** 端末のステータスバー等がアクリル板に投影されないよう、没入型フルスクリーンにする。 */
+    private fun hideSystemBars() {
+        try {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = androidx.core.view.WindowInsetsControllerCompat(window, binding.root)
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } catch (e: Exception) {
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
     }
 
     override fun onDestroy() {
