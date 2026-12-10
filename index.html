@@ -263,7 +263,7 @@
   <div class="note">
     <b>正直な制約</b><br>
     Webアプリの仕様上、確実に鳴らせるのは<b>アプリを開いている間だけ</b>です。閉じている／スリープ中の端末ではOSに止められる場合があり、特にiPhoneはアプリを開いた状態が前提です。<br>
-    推奨：寝る前に全端末でこのアプリを開き、充電しながら「画面ON維持」をON、音量を上げておくこと。大事な朝は端末標準アラームの併用を推奨します。
+    推奨：寝る前に全端末でこのアプリを開き、充電しながら「画面ON維持」をON、音量を上げておくこと。同期アラームは完全ではないので、特に起床アラームは必ず標準アラームを併用してください！
   </div>
 </section>
 
@@ -529,16 +529,14 @@
       <button class="iconbtn" id="kbdCutBtn" title="現在の行を切り取り">✂</button>
       <button class="iconbtn" id="kbdPasteBtn" title="貼り付け">📋</button>
     </div>
-    <div class="ttl">⌨️ 共有キーボード</div>
-    <div class="sub">入力した文字は全端末のメモに反映されます</div>
     <button class="ovl-close" id="kbdCloseBtn" aria-label="キーボードを閉じる">✕</button>
+  </div>
+  <div style="display:flex;gap:8px;align-items:stretch;margin:10px 12px 0">
+    <input id="kbdOsInput" type="text" autocomplete="off" autocapitalize="off" style="flex:1;margin:0">
+    <button class="iconbtn" id="kbdMicBtn" title="音声入力">🎤</button>
   </div>
   <div style="margin:8px 12px 0">
     <button id="kbdDelLineBtn" class="iconbtn" data-i18n>行を削除</button>
-  </div>
-  <div style="display:flex;gap:8px;align-items:stretch;margin:10px 12px 0">
-    <input id="kbdOsInput" type="text" autocomplete="off" autocapitalize="off" style="flex:1;margin:0" placeholder="ここに入力（OSキーボード）">
-    <button class="iconbtn" id="kbdMicBtn" title="音声入力">🎤</button>
   </div>
 </div>
 
@@ -1921,7 +1919,7 @@ $("kbdMicBtn").addEventListener("click", ()=>{
   if(!SR) return;
   if(kbdRecognizer){ try{ kbdRecognizer.stop(); }catch(_){} return; }
   const rec = new SR();
-  rec.lang = "ja-JP"; rec.interimResults = false; rec.maxAlternatives = 1;
+  rec.lang = lang === "en" ? "en-US" : "ja-JP"; rec.interimResults = false; rec.maxAlternatives = 1;
   rec.addEventListener("result", (e)=>{
     const text = e.results[0] && e.results[0][0] ? e.results[0][0].transcript : "";
     if(text){ kbdInsert(text); syncOsInput(false); }
