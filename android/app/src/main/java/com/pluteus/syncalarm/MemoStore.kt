@@ -19,6 +19,9 @@ object MemoStore {
         private set
     var caret: Int = 0
     var fontSp: Float = 18f
+    /** ズーム倍率（全端末共通）。fontSp は 18f × zoom で決まる。 */
+    var zoom: Float = 1f
+        private set
 
     private var dirty = false
     private var lastSent: String = ""
@@ -49,7 +52,8 @@ object MemoStore {
         lastSent = text
         caret = text.length
         lastSentCaret = caret
-        fontSp = p.getFloat("fontSp", 18f)
+        zoom = p.getFloat("zoom", p.getFloat("fontSp", 18f) / 18f).coerceIn(0.6f, 4f)
+        fontSp = 18f * zoom
         resetHistory()
         reg = doc.addSnapshotListener { snap, _ ->
             if (snap == null || !snap.exists()) return@addSnapshotListener
@@ -58,6 +62,16 @@ object MemoStore {
             if (by != null && by == deviceId) { // 自分のエコー
                 if (remoteCaret != null) lastSentCaret = remoteCaret
                 return@addSnapshotListener
+            }
+            val rz = snap.getDouble("zoom")?.toFloat()
+            if (rz != null) {
+                val nz = rz.coerceIn(0.6f, 4f)
+                if (nz != zoom) {
+                    zoom = nz
+                    fontSp = 18f * nz
+                    persist(ctx)
+                    onRemoteUpdate?.invoke()
+                }
             }
             val t = snap.getString("text")
             if (t != null && t != lastSent) {
@@ -89,7 +103,7 @@ object MemoStore {
     }
 
     private fun persist(ctx: Context) {
-        prefs(ctx).edit().putString("text", text).putFloat("fontSp", fontSp).apply()
+        prefs(ctx).edit().putString("text", text).putFloat("fontSp", fontSp).putFloat("zoom", zoom).apply()
     }
 
     fun setLocal(ctx: Context, newText: String, newCaret: Int) {
@@ -229,5 +243,31 @@ object MemoStore {
 
     fun saveFont(ctx: Context) {
         prefs(ctx).edit().putFloat("fontSp", fontSp).apply()
+    }
+
+    private var pendingZoom: Runnable? = null
+
+    /** ズーム倍率を変えて全端末へ同期する（400msデバウンス）。 */
+    fun setZoom(ctx: Context, z: Float) {
+        val nz = z.coerceIn(0.6f, 4f)
+        if (nz == zoom) return
+        zoom = nz
+        fontSp = 18f * nz
+        persist(ctx)
+        pendingZoom?.let { handler.removeCallbacks(it) }
+        val r = Runnable {
+            val uid = Repo.uid() ?: return@Runnable
+            val doc = Repo.memoDoc(uid) ?: return@Runnable
+            doc.set(
+                mapOf(
+                    "zoom" to nz.toDouble(),
+                    "updatedBy" to deviceId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+        }
+        pendingZoom = r
+        handler.postDelayed(r, 400)
     }
 }

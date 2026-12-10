@@ -130,9 +130,8 @@ class MemoActivity : AppCompatActivity() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val nf = (MemoStore.fontSp * detector.scaleFactor).coerceIn(12f, 44f)
                 if (nf != MemoStore.fontSp) {
-                    MemoStore.fontSp = nf
-                    edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, nf)
-                    MemoStore.saveFont(this@MemoActivity)
+                    MemoStore.setZoom(this@MemoActivity, nf / 18f)
+                    edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, MemoStore.fontSp)
                     edit.post { rebuildResults() }
                 }
                 return true
@@ -258,10 +257,12 @@ class MemoActivity : AppCompatActivity() {
             edit.setText(MemoStore.text)
             applyingRemote = false
         }
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, MemoStore.fontSp)
         val pos = MemoStore.caret.coerceIn(0, MemoStore.text.length)
         if (edit.selectionStart != pos) {
             try { edit.setSelection(pos) } catch (e: Exception) { /* 範囲外は無視 */ }
         }
+        if (!edit.isFocused) edit.requestFocus() // キャレットを表示する（キーボードは出ない設定済み）
         edit.post { rebuildResults() }
     }
 

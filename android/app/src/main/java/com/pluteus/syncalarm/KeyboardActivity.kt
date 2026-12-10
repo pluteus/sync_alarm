@@ -19,6 +19,7 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -132,6 +133,7 @@ class KeyboardActivity : AppCompatActivity() {
     private fun moveCaretChar(d: Int) {
         val nc = (MemoStore.caret + d).coerceIn(0, MemoStore.text.length)
         if (nc != MemoStore.caret) MemoStore.setLocal(this, MemoStore.text, nc)
+        syncOsInput()
     }
 
     /** キャレットを上下の行へ移動する（列は維持する）。 */
@@ -154,6 +156,7 @@ class KeyboardActivity : AppCompatActivity() {
         for (i in 0 until tl) start += lines[i].length + 1
         val nc = start + minOf(col, lines[tl].length)
         if (nc != MemoStore.caret) MemoStore.setLocal(this, MemoStore.text, nc)
+        syncOsInput()
     }
 
     /**
@@ -167,12 +170,25 @@ class KeyboardActivity : AppCompatActivity() {
         var lx = 0f
         var ly = 0f
         var tracking = false
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                // 枠外ピンチ：メモのズーム（倍率は全端末共通）
+                MemoStore.setZoom(this@KeyboardActivity, MemoStore.zoom * detector.scaleFactor)
+                return true
+            }
+        })
         binding.kbdRoot.setOnTouchListener { _, ev ->
+            scaleDetector.onTouchEvent(ev)
+            if (scaleDetector.isInProgress) {
+                tracking = false
+                return@setOnTouchListener true
+            }
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     lx = ev.x
                     ly = ev.y
                     tracking = true
+                    binding.kbdOsInput.requestFocus() // キャレットが見える状態で始める
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {

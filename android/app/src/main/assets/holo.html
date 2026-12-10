@@ -15,6 +15,7 @@
   #fovBar .fov-row input[type="range"]{flex:1 1 90px;min-width:0}
   #fovBar .fov-row input[type="number"]{flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
   #fovBar input[type=range]{width:46vw;accent-color:#f5a623}
+    #fovBar::after{content:"⋮";position:absolute;right:3px;top:50%;transform:translateY(-50%);color:#5b6a8c;font-size:16px;pointer-events:none}
   #fovVal{min-width:34px;text-align:right;color:#e8edf7}
 </style>
 <script type="importmap">
@@ -510,67 +511,49 @@ document.getElementById("panMax").addEventListener("change", (e)=>{
   viewDirty = true; applyTransform(); scheduleViewWrite();
   saveRanges(); applyRanges(); syncFovSlider();
 });
-/* スライダーウィンドウ：余白部分のドラッグで移動、2本指ピンチでリサイズ（位置と幅は端末ごとに保存） */
+/* スライダーウィンドウ：余白のドラッグで移動、端（右端・下端）のスワイプでリサイズ。位置と幅は端末ごとに保存する */
 function makeBarMovable(bar){
-  if(!bar || bar.dataset.movable) return;
-  bar.dataset.movable = "1";
+  const key = "holoBarPos";
   try{
-    const saved = JSON.parse(localStorage.getItem("holoBarPos") || "null");
-    if(saved && typeof saved.left === "number" && typeof saved.top === "number"){
-      bar.style.left = saved.left + "px";
-      bar.style.top = saved.top + "px";
-      bar.style.bottom = "auto";
-      bar.style.transform = "none";
-      if(saved.width) bar.style.width = saved.width + "px";
+    const s = JSON.parse(localStorage.getItem(key) || "null");
+    if(s){
+      if(typeof s.left === "number") bar.style.left = s.left + "px";
+      if(typeof s.top === "number") bar.style.top = s.top + "px";
+      if(typeof s.width === "number") bar.style.width = s.width + "px";
+      if(s.left != null || s.top != null) bar.style.transform = "none";
     }
   }catch(_){}
-  const pts = new Map();
-  let dragging = false, startDist = 0, startWidth = 0, startLeft = 0, startTop = 0, startCx = 0, startCy = 0;
-  function savePos(){
+  const save = ()=>{
     const r = bar.getBoundingClientRect();
-    try{ localStorage.setItem("holoBarPos", JSON.stringify({ left: r.left, top: r.top, width: r.width })); }catch(_){}
-  }
+    try{ localStorage.setItem(key, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) })); }catch(_){}
+  };
+  let mode = "", sx = 0, sy = 0, sl = 0, st = 0, sw = 0, onRight = false, onBottom = false;
   bar.addEventListener("pointerdown", (e)=>{
-    if(e.target.closest("input,button")) return; // スライダーや入力欄の操作は妨げない
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    try{ bar.setPointerCapture(e.pointerId); }catch(_){}
-    bar.style.touchAction = "none";
+    if(e.target.closest("input,button")) return;
     const r = bar.getBoundingClientRect();
-    if(pts.size === 1){
-      dragging = true;
-      startLeft = r.left; startTop = r.top;
-      startCx = e.clientX; startCy = e.clientY;
-      bar.style.left = startLeft + "px"; bar.style.top = startTop + "px";
-      bar.style.bottom = "auto"; bar.style.transform = "none";
-    } else if(pts.size === 2){
-      const q = [...pts.values()];
-      startDist = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
-      startWidth = r.width;
-      dragging = false;
-    }
+    onRight = e.clientX >= r.right - 18;
+    onBottom = e.clientY >= r.bottom - 18;
+    mode = (onRight || onBottom) ? "resize" : "move";
+    sx = e.clientX; sy = e.clientY; sl = r.left; st = r.top; sw = r.width;
+    try{ bar.setPointerCapture(e.pointerId); }catch(_){}
     e.preventDefault();
   });
   bar.addEventListener("pointermove", (e)=>{
-    if(!pts.has(e.pointerId)) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if(pts.size === 1 && dragging){
-      bar.style.left = (startLeft + e.clientX - startCx) + "px";
-      bar.style.top = (startTop + e.clientY - startCy) + "px";
-    } else if(pts.size === 2 && startDist > 0){
-      const q = [...pts.values()];
-      const d = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
-      bar.style.width = Math.min(window.innerWidth - 8, Math.max(220, startWidth * d / startDist)) + "px";
+    if(!mode) return;
+    if(mode === "move"){
+      bar.style.transform = "none";
+      bar.style.left = Math.max(0, Math.min(innerWidth - 60, sl + e.clientX - sx)) + "px";
+      bar.style.top = Math.max(0, Math.min(innerHeight - 30, st + e.clientY - sy)) + "px";
+    } else {
+      let dw = 0;
+      if(onRight) dw += e.clientX - sx;
+      if(onBottom) dw += e.clientY - sy;
+      bar.style.width = Math.max(220, Math.min(innerWidth - 8, sw + dw)) + "px";
     }
   });
-  const endBar = (e)=>{
-    if(pts.delete(e.pointerId) && pts.size === 0){
-      dragging = false;
-      bar.style.touchAction = "";
-      savePos();
-    }
-  };
-  bar.addEventListener("pointerup", endBar);
-  bar.addEventListener("pointercancel", endBar);
+  const end = ()=>{ if(mode){ mode = ""; save(); } };
+  bar.addEventListener("pointerup", end);
+  bar.addEventListener("pointercancel", end);
 }
 makeBarMovable(document.getElementById("fovBar"));
 document.getElementById("sizeSlider").addEventListener("pointerdown", ()=>{ sizeSliding = true; });
