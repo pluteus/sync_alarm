@@ -131,7 +131,7 @@ class KeyboardActivity : AppCompatActivity() {
     /** キャレットを1文字分左右に移動する。 */
     private fun moveCaretChar(d: Int) {
         val nc = (MemoStore.caret + d).coerceIn(0, MemoStore.text.length)
-        if (nc != MemoStore.caret) MemoStore.setLocal(MemoStore.text, nc)
+        if (nc != MemoStore.caret) MemoStore.setLocal(this, MemoStore.text, nc)
     }
 
     /** キャレットを上下の行へ移動する（列は維持する）。 */
@@ -153,7 +153,7 @@ class KeyboardActivity : AppCompatActivity() {
         var start = 0
         for (i in 0 until tl) start += lines[i].length + 1
         val nc = start + minOf(col, lines[tl].length)
-        if (nc != MemoStore.caret) MemoStore.setLocal(MemoStore.text, nc)
+        if (nc != MemoStore.caret) MemoStore.setLocal(this, MemoStore.text, nc)
     }
 
     /**
