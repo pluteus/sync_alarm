@@ -152,9 +152,10 @@
   #holoCloseBtn{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;width:46px;height:46px;padding:0;border-radius:50%;font-size:19px;background:rgba(20,24,40,.55);color:#fff;border:1px solid rgba(255,255,255,.35);z-index:2}
   #holoStatus{position:absolute;left:0;right:0;bottom:calc(138px + env(safe-area-inset-bottom));text-align:center;color:#aab4cc;font-size:12.5px;z-index:2;pointer-events:none;padding:0 16px}
   #holoFovBar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:3;display:flex;flex-direction:column;gap:4px;background:rgba(16,22,44,.78);border:1px solid var(--line);border-radius:18px;padding:8px 14px;color:#aab4cc;font-size:12.5px}
-  #holoFovBar .fov-row{display:flex;align-items:center;gap:10px}
-  #holoFovBar .fov-row>span:first-child{width:4.4em;flex:none}
-  #holoFovBar .fov-row input[type="number"]{width:3.6em;flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
+  #holoFovBar .fov-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  #holoFovBar .fov-row>span:first-child{width:auto;max-width:3.1em;flex:none;white-space:normal;line-height:1.15;font-size:13px}
+  #holoFovBar .fov-row input[type="range"]{flex:1 1 90px;min-width:0}
+  #holoFovBar .fov-row input[type="number"]{flex:none;background:#1b1e24;color:#fff;border:1px solid #4a4f58;border-radius:6px;padding:3px 4px;font-size:13px}
   #holoFovBar input[type=range]{width:min(46vw,300px);accent-color:var(--accent)}
   #holoFovVal{min-width:34px;text-align:right;color:var(--text)}
   /* モーダル共通 */
@@ -2488,6 +2489,22 @@ async function onSignedIn(){
       renderHoloFlip();
       holoApplyFlip();
     }
+    // スライダー可動域（サイズ最大値・垂直位置の最小/最大）も全端末共通
+    let rangesChanged = false;
+    if(typeof data.holoSizeMax === "number" && isFinite(data.holoSizeMax)){
+      const nv = Math.min(100, Math.max(0.5, data.holoSizeMax));
+      if(nv !== holoSizeMax){ holoSizeMax = nv; rangesChanged = true; }
+    }
+    if(typeof data.holoPanMin === "number" && isFinite(data.holoPanMin)){
+      const nv = Math.max(-2, Math.min(3, data.holoPanMin));
+      if(nv !== holoPanMin){ holoPanMin = nv; rangesChanged = true; }
+    }
+    if(typeof data.holoPanMax === "number" && isFinite(data.holoPanMax)){
+      const nv = Math.max(-2, Math.min(3, data.holoPanMax));
+      if(nv !== holoPanMax){ holoPanMax = nv; rangesChanged = true; }
+    }
+    if(holoPanMax <= holoPanMin) holoPanMax = holoPanMin + 0.1;
+    if(rangesChanged){ holoApplyRanges(); holoSyncFovSlider(); }
     // タイマーの前回設定（次回のデフォルト）も全端末で共有する
     const lh = data.lastTimerHours, lm = data.lastTimerMinutes;
     if(typeof lh === "number" && typeof lm === "number" && (lh !== lastTimerH || lm !== lastTimerM)){
@@ -3395,23 +3412,16 @@ let holoFovSliding = false;
 let holoSizeSliding = false;
 let holoDistSliding = false;
 let holoPanSliding = false;
-/* スライダーの可動域（端末ごとに保存）：サイズ最大値と垂直位置の最小・最大 */
+/* スライダーの可動域（全端末共通・設定で同期）：サイズ最大値と垂直位置の最小・最大 */
 let holoSizeMax = 3, holoPanMin = 0, holoPanMax = 1;
-try{
-  const sm = parseFloat(localStorage.getItem("holoSizeMax"));
-  if(isFinite(sm) && sm >= 0.5) holoSizeMax = Math.min(100, sm);
-  const pn = parseFloat(localStorage.getItem("holoPanMin"));
-  if(isFinite(pn)) holoPanMin = Math.max(-2, Math.min(3, pn));
-  const px = parseFloat(localStorage.getItem("holoPanMax"));
-  if(isFinite(px)) holoPanMax = Math.max(-2, Math.min(3, px));
-  if(holoPanMax <= holoPanMin){ holoPanMin = 0; holoPanMax = 1; }
-}catch(_){}
 function holoSaveRanges(){
-  try{
-    localStorage.setItem("holoSizeMax", String(holoSizeMax));
-    localStorage.setItem("holoPanMin", String(holoPanMin));
-    localStorage.setItem("holoPanMax", String(holoPanMax));
-  }catch(_){}
+  writeHoloSettings({ holoSizeMax: holoSizeMax, holoPanMin: holoPanMin, holoPanMax: holoPanMax });
+}
+/* テキストボックスの幅を、入力されている数値の桁数に合わせる */
+function fitNumBox(el){
+  if(!el) return;
+  const n = Math.max(1, String(el.value || "").length);
+  el.style.width = "calc(" + n + "ch + 16px)";
 }
 function holoApplyRanges(){
   const ss = $("holoSizeSlider"); if(ss) ss.max = String(holoSizeMax);
@@ -3420,6 +3430,7 @@ function holoApplyRanges(){
   if(ps){ ps.min = String(holoPanMin); ps.max = String(holoPanMax); }
   const pn = $("holoPanMin"); if(pn && document.activeElement !== pn) pn.value = String(holoPanMin);
   const px = $("holoPanMax"); if(px && document.activeElement !== px) px.value = String(holoPanMax);
+  fitNumBox(sm); fitNumBox(pn); fitNumBox(px);
 }
 function holoEffCamDist(){
   return viewCamDist > 0 ? viewCamDist : 3.5;
@@ -3472,6 +3483,9 @@ $("holoPanSlider").addEventListener("input", (e)=>{
 });
 $("holoPanSlider").addEventListener("pointerdown", ()=>{ holoPanSliding = true; });
 window.addEventListener("pointerup", ()=>{ holoPanSliding = false; });
+$("holoSizeMax").addEventListener("input", (e)=> fitNumBox(e.target));
+$("holoPanMin").addEventListener("input", (e)=> fitNumBox(e.target));
+$("holoPanMax").addEventListener("input", (e)=> fitNumBox(e.target));
 $("holoSizeMax").addEventListener("change", (e)=>{
   const v = parseFloat(e.target.value);
   if(isFinite(v)) holoSizeMax = Math.min(100, Math.max(0.5, v));
