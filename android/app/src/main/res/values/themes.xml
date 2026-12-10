@@ -1,11 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- ライトテーマ側。ダークは values-night/themes.xml（色は colors.xml 側で切り替わる）。
+     親は DayNight にして、ボタンやダイアログ等の標準部品もナイトモードに追従させる。 -->
 <resources>
-    <style name="Theme.SyncAlarm" parent="Theme.AppCompat.NoActionBar">
+    <style name="Theme.SyncAlarm" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
         <item name="colorAccent">@color/accent</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:textColorSecondary">@color/muted</item>
+        <item name="buttonStyle">@style/Widget.SyncAlarm.Button</item>
+        <item name="alertDialogTheme">@style/Theme.SyncAlarm.AlertDialog</item>
+    </style>
+
+    <style name="Widget.SyncAlarm.Button" parent="Widget.AppCompat.Button">
+        <item name="android:background">@drawable/icon_btn_bg</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+
+    <style name="Theme.SyncAlarm.AlertDialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@color/panel</item>
+        <item name="colorAccent">@color/accent</item>
     </style>
 </resources>
