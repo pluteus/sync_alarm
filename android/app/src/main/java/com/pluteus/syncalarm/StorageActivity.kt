@@ -53,19 +53,19 @@ class StorageActivity : AppCompatActivity() {
         private var playlistFails = 0
 
         /** 再生状態が変わったときに画面側へ知らせる（表示中のときだけ設定される）。 */
-        var onPlaylistUi: (() -> Unit)? = null
+        private var onPlaylistUi: (() -> Unit)? = null
 
-        fun isPlaylistPlaying(): Boolean = playlistPlaying
-        fun previewing(): String = previewingName
+        private fun isPlaylistPlaying(): Boolean = playlistPlaying
+        private fun previewing(): String = previewingName
 
-        fun stopPreview() {
+        private fun stopPreview() {
             try { previewPlayer?.stop() } catch (e: Exception) { }
             try { previewPlayer?.release() } catch (e: Exception) { }
             previewPlayer = null
             previewingName = ""
         }
 
-        fun stopPlaylist() {
+        private fun stopPlaylist() {
             playlistPlaying = false
             releasePlaylistPlayer()
             onPlaylistUi?.invoke()
@@ -77,7 +77,7 @@ class StorageActivity : AppCompatActivity() {
             playlistPlayer = null
         }
 
-        fun startPlaylist(list: List<Item>) {
+        private fun startPlaylist(list: List<Item>) {
             stopPreview()
             playlist = list
             playlistPlaying = true
@@ -109,7 +109,7 @@ class StorageActivity : AppCompatActivity() {
         }
 
         /** プレビュー開始。戻り値：1=再生開始、0=同じ曲タップで停止、-1=失敗 */
-        fun startPreview(item: Item): Int {
+        private fun startPreview(item: Item): Int {
             stopPlaylist()
             if (previewingName == item.name) {
                 stopPreview()
