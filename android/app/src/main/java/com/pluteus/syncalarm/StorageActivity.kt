@@ -214,7 +214,7 @@ class StorageActivity : AppCompatActivity() {
                                     "flip" to flip,
                                     "motion" to mapOf("name" to item.name, "startedAtMs" to (System.currentTimeMillis() + 300), "seq" to 1L),
                                     "prep" to null,
-                                    "view" to mapOf("rotY" to 0.0, "camDist" to camDist, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to ((curView["topFov"] as? Number)?.toDouble() ?: 32.0), "scale" to 1.0),
+                                    "view" to mapOf("rotY" to 0.0, "camDist" to camDist, "pan" to pan, "offX" to offX, "offZ" to offZ, "fov" to 32.0, "topFov" to ((curView?.get("topFov") as? Number)?.toDouble() ?: 32.0), "scale" to 1.0),
                                     "viewBy" to Prefs.deviceId(this@StorageActivity),
                                     "startedBy" to Prefs.deviceName(this@StorageActivity),
                                     "updatedAt" to FieldValue.serverTimestamp()
