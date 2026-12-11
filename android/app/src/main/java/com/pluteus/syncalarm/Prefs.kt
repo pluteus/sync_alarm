@@ -120,6 +120,18 @@ object Prefs {
         sp(ctx).edit().putStringSet(KEY_SEC_CLOSED, next).apply()
     }
 
+    /** セクション折りたたみ3段階（0=全表示 / 1=有効・開始中のみ / 2=全部折りたたむ）。 */
+    fun secFold(ctx: Context, key: String): Int {
+        val p = sp(ctx)
+        val k = "secFold_$key"
+        if (p.contains(k)) return p.getInt(k, 0).coerceIn(0, 2)
+        return if (secClosed(ctx).contains(key)) 2 else 0 // 旧形式から移行
+    }
+
+    fun setSecFold(ctx: Context, key: String, v: Int) {
+        sp(ctx).edit().putInt("secFold_$key", v.coerceIn(0, 2)).apply()
+    }
+
     /** 時刻サーバー（全端末で同期する設定の端末側キャッシュ）。 */
     fun timeServer(ctx: Context): String =
         sp(ctx).getString(KEY_TIME_SERVER, null) ?: TimeSync.DEFAULT_SERVER

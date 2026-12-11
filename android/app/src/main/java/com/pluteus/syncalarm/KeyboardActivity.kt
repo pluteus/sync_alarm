@@ -37,6 +37,7 @@ import com.pluteus.syncalarm.databinding.ActivityKeyboardBinding
 class KeyboardActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityKeyboardBinding
+    private var myOpenAt: Long = 0 // 排他利用：この画面を開いた時刻
     private var applyingOs = false
     private var lastOsEditAt: Long = 0 // OS入力欄をこの端末で最後に編集した時刻
     private var speechRecognizer: android.speech.SpeechRecognizer? = null
@@ -46,6 +47,8 @@ class KeyboardActivity : AppCompatActivity() {
         binding = ActivityKeyboardBinding.inflate(layoutInflater)
         setContentView(binding.root)
         MemoStore.start(this)
+        myOpenAt = TimeSync.now(this)
+        MemoStore.claimScreen(this, "kbd")
         binding.kbdCloseBtn.setOnClickListener { finish() }
         binding.kbdDelLineBtn.setOnClickListener { deleteCurrentLine() }
         attachOutsideSwipe()
@@ -114,6 +117,7 @@ class KeyboardActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         MemoStore.onRemoteUpdate = {
+            if (MemoStore.screenTakenOver("kbd", myOpenAt)) { finish() } // 他の端末が後から開いた
             // OS入力欄にフォーカスがあっても、この端末で操作していない間はリモートのキャレット・行を反映する
             if (!binding.kbdOsInput.hasFocus() ||
                 System.currentTimeMillis() - lastOsEditAt > 1000

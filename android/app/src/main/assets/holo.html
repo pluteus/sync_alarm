@@ -578,6 +578,7 @@ function attachGestures(el){
   const pointers = new Map();
   let lastDist = 0;
   let lastCx = 0, lastCy = 0;
+  let lastAngle = null; // 2本指ツイスト（頭上表示でキャラ回転）用
   let downAt = 0, downX = 0, downY = 0;
   let tapTimer = 0, lastTapAt = 0;
   // 頭上表示専用：頂点スワイプ＝画角変更、カメラインジスワイプ＝全カメラ一斉ドリー
@@ -607,6 +608,7 @@ function attachGestures(el){
       const pts = [...pointers.values()];
       lastCx = (pts[0].x + pts[1].x) / 2; lastCy = (pts[0].y + pts[1].y) / 2;
       lastDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      lastAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
     }
     dragging = true;
     try{ el.setPointerCapture(e.pointerId); }catch(_){}
@@ -645,9 +647,19 @@ function attachGestures(el){
       const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2;
       if(lastDist > 0 && d > 0){
-        const pinch = d - lastDist;
-        const cdx = cx - lastCx, cdy = cy - lastCy;
-        if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
+        const pinch = d - lastDist;              // 指の間隔の変化（ピンチ）
+        const cdx = cx - lastCx, cdy = cy - lastCy; // 重心の移動（スワイプ）
+        // 2本指ツイスト：頭上表示ではキャラクターの回転に割り当てる
+        const ang = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        let da = (lastAngle === null) ? 0 : ang - lastAngle;
+        while(da > Math.PI) da -= 2 * Math.PI;
+        while(da < -Math.PI) da += 2 * Math.PI;
+        lastAngle = ang;
+        const arc = Math.abs(da) * d / 2; // ツイストの接線方向の移動量（px換算）
+        if((S && S.position === "top") && arc >= Math.max(Math.abs(pinch), Math.abs(cdx), Math.abs(cdy))){
+          viewRotY -= da * (holoFlip ? -1 : 1);
+          viewDirty = true; applyTransform(); scheduleViewWrite();
+        } else if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
           // ピンチ：側面表示はキャラの拡大縮小、頭上表示は頭上カメラ自体のズーム
           if(S && S.position === "top"){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）

@@ -26,6 +26,16 @@ object MemoStore {
     var rot: Int = 0
         private set
 
+    // 共有メモ／共有キーボードの排他利用（それぞれ1台まで、後から開いた端末が優先）
+    var memoHolder: String = ""
+        private set
+    var memoHolderAt: Long = 0
+        private set
+    var kbdHolder: String = ""
+        private set
+    var kbdHolderAt: Long = 0
+        private set
+
     private var dirty = false
     private var lastSent: String = ""
     private var reg: ListenerRegistration? = null
@@ -85,6 +95,14 @@ object MemoStore {
                     persist(ctx)
                     onRemoteUpdate?.invoke()
                 }
+            }
+            val mh = snap.getString("memoHolder") ?: ""
+            val mha = snap.getLong("memoHolderAt") ?: 0L
+            val kh = snap.getString("kbdHolder") ?: ""
+            val kha = snap.getLong("kbdHolderAt") ?: 0L
+            if (mh != memoHolder || mha != memoHolderAt || kh != kbdHolder || kha != kbdHolderAt) {
+                memoHolder = mh; memoHolderAt = mha; kbdHolder = kh; kbdHolderAt = kha
+                onRemoteUpdate?.invoke()
             }
             val t = snap.getString("text")
             if (t != null && t != lastSent) {
@@ -301,4 +319,24 @@ object MemoStore {
             SetOptions.merge()
         )
     }
+
+    /** 共有メモ／共有キーボードを開いたことを宣言する（排他利用：後から開いた端末が優先）。 */
+    fun claimScreen(ctx: Context, kind: String) {
+        val uid = Repo.uid() ?: return
+        val doc = Repo.memoDoc(uid) ?: return
+        val now = TimeSync.now(ctx)
+        val patch = if (kind == "memo") {
+            memoHolder = deviceId; memoHolderAt = now
+            mapOf("memoHolder" to deviceId, "memoHolderAt" to now)
+        } else {
+            kbdHolder = deviceId; kbdHolderAt = now
+            mapOf("kbdHolder" to deviceId, "kbdHolderAt" to now)
+        }
+        doc.set(patch, SetOptions.merge())
+    }
+
+    /** 自分が開いた時刻より後に他の端末が開いていたら true（この画面は閉じる）。 */
+    fun screenTakenOver(kind: String, since: Long): Boolean =
+        if (kind == "memo") memoHolder.isNotEmpty() && memoHolder != deviceId && memoHolderAt > since
+        else kbdHolder.isNotEmpty() && kbdHolder != deviceId && kbdHolderAt > since
 }

@@ -540,7 +540,17 @@ class MainActivity : AppCompatActivity() {
             container.addView(tv)
             return
         }
-        for (a in alarms) {
+        val list = if (Prefs.secFold(this, "a") == 1) alarms.filter { it.enabled } else alarms
+        if (list.isEmpty()) {
+            val tv = TextView(this).apply {
+                text = Lang.s(this@MainActivity, "有効なアラームはありません。")
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                textSize = 12.5f
+            }
+            container.addView(tv)
+            return
+        }
+        for (a in list) {
             val row = ItemAlarmBinding.inflate(LayoutInflater.from(this), container, false)
             row.timeText.text = a.time
             row.labelText.text = a.label.ifEmpty { Lang.s(this, "（ラベルなし）") }
@@ -591,7 +601,17 @@ class MainActivity : AppCompatActivity() {
             container.addView(tv)
             return
         }
-        for (t in timers) {
+        val list = if (Prefs.secFold(this, "t") == 1) timers.filter { it.endsAtMs > 0 || it.pausedMs > 0 } else timers
+        if (list.isEmpty()) {
+            val tv = TextView(this).apply {
+                text = Lang.s(this@MainActivity, "開始中のタイマーはありません。")
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                textSize = 12.5f
+            }
+            container.addView(tv)
+            return
+        }
+        for (t in list) {
             val row = ItemTimerBinding.inflate(LayoutInflater.from(this), container, false)
             val paused = t.endsAtMs <= 0 && t.pausedMs > 0 // 一時停止中（残り時間を保持）
             val standby = t.endsAtMs <= 0 && !paused // endsAtMs=0 は「開始待ち」（開始ボタンでスタート）
@@ -833,17 +853,23 @@ class MainActivity : AppCompatActivity() {
     /** 設定ダイアログ（PWA版の設定モーダルと同項目＋Android固有の権限案内）。 */
     /** メイン画面のセクション表示/非表示（見出しタップで切り替え、状態は端末内に記憶）。 */
     private fun applySecVisibility() {
-        val closed = Prefs.secClosed(this)
-        binding.alarmsContainer.visibility = if (closed.contains("a")) View.GONE else View.VISIBLE
-        binding.timersContainer.visibility = if (closed.contains("t")) View.GONE else View.VISIBLE
-        binding.alarmSecHead.text = Lang.s(this, "アラーム") + if (closed.contains("a")) " ▸" else " ▾"
-        binding.timerSecHead.text = Lang.s(this, "タイマー") + if (closed.contains("t")) " ▸" else " ▾"
+        val fa = Prefs.secFold(this, "a")
+        val ft = Prefs.secFold(this, "t")
+        binding.alarmsContainer.visibility = if (fa == 2) View.GONE else View.VISIBLE
+        binding.timersContainer.visibility = if (ft == 2) View.GONE else View.VISIBLE
+        binding.alarmSecHead.text = Lang.s(this, "アラーム") + when (fa) {
+            2 -> " ▸"; 1 -> " ▾ " + Lang.s(this, "有効のみ"); else -> " ▾"
+        }
+        binding.timerSecHead.text = Lang.s(this, "タイマー") + when (ft) {
+            2 -> " ▸"; 1 -> " ▾ " + Lang.s(this, "開始中のみ"); else -> " ▾"
+        }
     }
 
     private fun toggleSec(key: String) {
-        val closed = Prefs.secClosed(this).contains(key)
-        Prefs.setSecClosed(this, key, !closed)
+        Prefs.setSecFold(this, key, (Prefs.secFold(this, key) + 1) % 3)
         applySecVisibility()
+        renderAlarms()
+        renderTimers()
     }
 
     /** 表示言語をメイン画面の文言へ反映する（設定の言語タブから呼ばれる）。 */

@@ -29,6 +29,7 @@ class MemoActivity : AppCompatActivity() {
     }
     private lateinit var binding: ActivityMemoBinding
     private var applyingRemote = false
+    private var myOpenAt: Long = 0 // 排他利用：この画面を開いた時刻
     private lateinit var scaleDetector: ScaleGestureDetector
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,6 +37,8 @@ class MemoActivity : AppCompatActivity() {
         binding = ActivityMemoBinding.inflate(layoutInflater)
         setContentView(binding.root)
         MemoStore.start(this)
+        myOpenAt = TimeSync.now(this)
+        MemoStore.claimScreen(this, "memo")
 
         binding.memoToKbdBtn.setOnClickListener {
             startActivity(Intent(this, KeyboardActivity::class.java))
@@ -256,6 +259,7 @@ class MemoActivity : AppCompatActivity() {
     }
 
     private fun refreshFromStore() {
+        if (MemoStore.screenTakenOver("memo", myOpenAt)) { finish(); return } // 他の端末が後から開いた
         val edit = binding.memoEdit
         if (edit.text.toString() != MemoStore.text) {
             applyingRemote = true

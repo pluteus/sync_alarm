@@ -9,6 +9,10 @@ import android.content.Context
 object Lang {
     private val EN = mapOf(
         "アラーム" to "Alarms",
+        "有効のみ" to "Enabled only",
+        "開始中のみ" to "Running only",
+        "有効なアラームはありません。" to "No enabled alarms.",
+        "開始中のタイマーはありません。" to "No running timers.",
         "タイマー" to "Timers",
         "＋ アラームを追加" to "＋ Add alarm",
         "＋ タイマーを追加" to "＋ Add timer",
