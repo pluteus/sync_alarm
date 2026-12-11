@@ -1052,7 +1052,7 @@ class MainActivity : AppCompatActivity() {
                     is UpdateChecker.ManualResult.UpToDate ->
                         dlg.updStatus.text = Lang.s(this@MainActivity, "最新バージョンです。")
                     is UpdateChecker.ManualResult.Failed ->
-                        dlg.updStatus.text = Lang.s(this@MainActivity, "確認に失敗しました（オフライン？）。")
+                        dlg.updStatus.text = Lang.s(this@MainActivity, "確認に失敗しました（オフライン？）。") + "\n" + r.reason
                 }
             }
         }

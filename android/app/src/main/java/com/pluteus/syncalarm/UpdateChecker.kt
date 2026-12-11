@@ -33,14 +33,18 @@ object UpdateChecker {
     }
 
     sealed class ManualResult {
-        object Failed : ManualResult()
+        data class Failed(val reason: String) : ManualResult()
         data class UpToDate(val modifiedText: String) : ManualResult()
         data class Available(val id: String, val modifiedText: String) : ManualResult()
     }
 
     /** 設定の「更新」タブからの手動確認（促し済みでも結果を返す）。 */
     suspend fun checkManual(ctx: Context): ManualResult {
-        val found = withContext(Dispatchers.IO) { fetchLatest() } ?: return ManualResult.Failed
+        val (found, reason) = withContext(Dispatchers.IO) { fetchLatest() }
+        if (found == null) {
+            LogStore.add("エラー", "更新確認に失敗しました：" + reason)
+            return ManualResult.Failed(reason)
+        }
         if (found.modifiedMs > 0) {
             val installedAt = try {
                 @Suppress("DEPRECATION")
@@ -65,7 +69,11 @@ object UpdateChecker {
     }
 
     suspend fun check(ctx: Context) {
-        val found = withContext(Dispatchers.IO) { fetchLatest() } ?: return
+        val (found, reason) = withContext(Dispatchers.IO) { fetchLatest() }
+        if (found == null) {
+            LogStore.add("エラー", "更新確認に失敗しました：" + reason)
+            return
+        }
         val key = found.id + "|" + found.modifiedText
         if (Prefs.updatePrompted(ctx) == key) return // 同じファイルでは一度だけ促す
         // 更新日時が解釈でき、インストール済みAPKより古いファイルは促さない
@@ -95,8 +103,8 @@ object UpdateChecker {
             .show()
     }
 
-    /** フォルダ一覧HTMLから app-debug.apk の最新エントリを拾う。 */
-    private fun fetchLatest(): ApkInfo? {
+    /** フォルダ一覧HTMLから app-debug.apk の最新エントリを拾う。失敗時は理由も返す（ログ用）。 */
+    private fun fetchLatest(): Pair<ApkInfo?, String> {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL("https://drive.google.com/embeddedfolderview?id=$FOLDER_ID#grid").openConnection() as HttpURLConnection).apply {
@@ -104,21 +112,34 @@ object UpdateChecker {
                 readTimeout = 12000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) SyncAlarmUpdateCheck")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                setRequestProperty("Cookie", "CONSENT=YES+cb.20240101-01-p0.en+FX+1")
             }
-            if (conn.responseCode !in 200..299) return null
+            val code = conn.responseCode
+            if (code !in 200..299) return null to "HTTP $code（" + conn.url.host + "）"
             val html = conn.inputStream.bufferedReader().use { it.readText() }
             var best: ApkInfo? = null
+            var entries = 0
+            val apkNames = mutableListOf<String>()
             for (chunk in html.split("flip-entry")) {
+                entries++
                 val name = Regex("""([^<>"]{1,120}\.apk)""").find(chunk)?.groupValues?.get(1)?.trim() ?: continue
+                apkNames.add(name)
                 if (name != TARGET_NAME) continue
                 val id = Regex("""file/d/([A-Za-z0-9_-]{10,})""").find(chunk)?.groupValues?.get(1) ?: continue
                 val modText = Regex("""flip-entry-last-modified">\s*<div>([^<]+)</div>""").find(chunk)?.groupValues?.get(1)?.trim() ?: ""
                 val info = ApkInfo(id, modText, parseModified(modText))
                 if (best == null || info.modifiedMs > best!!.modifiedMs) best = info
             }
-            best
+            if (best == null) {
+                val host = conn.url.host
+                null to "app-debug.apk が見つかりません（HTTP $code, $host, HTML ${html.length}文字, エントリ${entries}件, APK: " +
+                    (if (apkNames.isEmpty()) "なし" else apkNames.joinToString(",")) + "）"
+            } else {
+                best to ""
+            }
         } catch (e: Exception) {
-            null
+            null to (e.javaClass.simpleName + ": " + (e.message ?: ""))
         } finally {
             conn?.disconnect()
         }
@@ -126,7 +147,7 @@ object UpdateChecker {
 
     /** 一覧の「最終更新」表記（"3:19 pm"=今日 / "Yesterday" / "Dec 10, 2026" など）をミリ秒に直す。解釈できなければ0。 */
     private fun parseModified(text: String): Long {
-        val t = text.trim()
+        val t = text.replace('\u202F', ' ').replace('\u00A0', ' ').trim()
         if (t.isEmpty()) return 0
         try {
             val timeM = Regex("""^(\d{1,2}):(\d{2})\s*([aApP])[mM]$""").find(t)
