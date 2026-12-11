@@ -28,6 +28,7 @@
 // 目の位置はネイティブ側（ML Kit顔検出）から window.setEye(ex, ey, ez, found) で渡される。
 //   ex: 画像右方向（m） / ey: 画像下方向（m） / ez: カメラからの距離（m）
 const BASE = "https://pluteus.github.io/man_in_the_mirror/";
+const UNIT = 12.5; // 実寸1m = ワールド12.5単位（キャラ等倍のまま箱を大きく作る）
 const statusEl = document.getElementById("status");
 window.addEventListener("error", (e)=>{
   try{ window.AndroidPortal && window.AndroidPortal.log("エラー", "ポータルJS: " + (e.message || e.type)); }catch(_){}
@@ -55,13 +56,13 @@ window.setEye = (ex, ey, ez, found)=>{
   // カメラは画面上端中央にあるものとして、カメラ座標系→ワールド座標系へ変換
   const sx = CFG.flipX ? ex : -ex; // インカメラ画像の右はワールドの左
   eyeTarget = g.camPos.clone()
-    .addScaledVector(g.R, sx)
-    .addScaledVector(g.U, -ey)
-    .addScaledVector(g.N, ez);
+    .addScaledVector(g.R, sx * UNIT)
+    .addScaledVector(g.U, -ey * UNIT)
+    .addScaledVector(g.N, ez * UNIT);
   // 机より下や極端な横ずれは推定誤差として丸める
-  eyeTarget.x = Math.min(0.4, Math.max(-0.4, eyeTarget.x));
-  eyeTarget.y = Math.min(0.6, Math.max(0.02, eyeTarget.y));
-  eyeTarget.z = Math.min(1.6, Math.max(0.15, eyeTarget.z));
+  eyeTarget.x = Math.min(0.3 * UNIT, Math.max(-0.3 * UNIT, eyeTarget.x));
+  eyeTarget.y = Math.min(0.6 * UNIT, Math.max(0.02 * UNIT, eyeTarget.y));
+  eyeTarget.z = Math.min(1.1 * UNIT, Math.max(0.15 * UNIT, eyeTarget.z));
 };
 
 let THREE, renderer, scene, camera, mixer = null, vrm = null;
@@ -81,9 +82,9 @@ function screenGeom(){
   const U = new THREE.Vector3(0, Math.cos(lean), -Math.sin(lean)); // 画面の上方向（後ろへ倒れる）
   const N = new THREE.Vector3(0, Math.sin(lean), Math.cos(lean));  // 画面の法線（視聴者側）
   // 画面下端は床の上、上端が柱の前面（z = pillarW/2）に触れる配置
-  const bottom = new THREE.Vector3(0, 0, CFG.pillarW / 2 + CFG.screenH * Math.sin(lean));
-  const center = bottom.clone().addScaledVector(U, CFG.screenH / 2);
-  const camPos = bottom.clone().addScaledVector(U, CFG.screenH - 0.012);
+  const bottom = new THREE.Vector3(0, 0, (CFG.pillarW / 2 + CFG.screenH * Math.sin(lean)) * UNIT);
+  const center = bottom.clone().addScaledVector(U, CFG.screenH / 2 * UNIT);
+  const camPos = bottom.clone().addScaledVector(U, (CFG.screenH - 0.012) * UNIT);
   return { R, U, N, bottom, center, camPos };
 }
 
@@ -123,7 +124,7 @@ async function buildSceneInner(){
   // 柱の内側（箱）を組み直す
   if(boxGroup){ scene.remove(boxGroup); }
   boxGroup = new THREE.Group();
-  const W = CFG.pillarW, Hh = CFG.pillarH;
+  const W = CFG.pillarW * UNIT, Hh = CFG.pillarH * UNIT;
   const box = new THREE.Mesh(
     new THREE.BoxGeometry(W, Hh, W),
     new THREE.MeshStandardMaterial({ color: 0x2a3350, roughness: 0.95, side: THREE.BackSide })
@@ -143,7 +144,7 @@ async function buildSceneInner(){
   fitCharacter();
   if(CFG.modelName && CFG.modelName !== loadedModelName) loadCharacter();
   const g = screenGeom();
-  if(!eyePos) eyePos = g.center.clone().addScaledVector(g.N, 0.6).add(new THREE.Vector3(0, 0.08, 0));
+  if(!eyePos) eyePos = g.center.clone().addScaledVector(g.N, 0.6 * UNIT).add(new THREE.Vector3(0, 0.08 * UNIT, 0));
   if(!eyeTarget) eyeTarget = eyePos.clone();
 }
 
@@ -158,7 +159,7 @@ function fitCharacter(){
   }
   const h = charBaseH;
   const bbox = { min: { y: charBaseMinY } };
-  const s = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) / h * charScaleMul; // 高さと幅の両方に収める
+  const s = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) * UNIT / h * charScaleMul; // 高さと幅の両方に収める
   vrm.scene.scale.setScalar(s);
   vrm.scene.position.set(charOffX, -bbox.min.y * s + charOffY, charOffZ);
   vrm.scene.rotation.y = charRotY;
@@ -184,6 +185,7 @@ async function loadCharacter(){
     const gltf = await window._vrmLoader.loadAsync(BASE + "vrm/" + encodeURIComponent(model));
     if(gen !== loadGen) return; // 後から始まった読み込みに譲る（等倍コピーを残さない）
     if(vrm) scene.remove(vrm.scene);
+    mixer = null;
     vrm = gltf.userData.vrm;
     charBaseH = 0; charBaseW = 0; charBaseMinY = 0;
     loadedModelName = model;
@@ -245,8 +247,8 @@ function attachGestures(el){
       // 1本指左右スワイプ：その場で回転／上下スワイプ：上下移動
       charRotY += (e.clientX - prev.x) * 0.01;
       if(vrm) vrm.scene.rotation.y = charRotY;
-      charOffY = Math.min(CFG.pillarH / 2, Math.max(-CFG.pillarH / 2,
-        charOffY - (e.clientY - prev.y) * (CFG.screenH / Math.max(1, window.innerHeight))));
+      charOffY = Math.min(CFG.pillarH * UNIT / 2, Math.max(-CFG.pillarH * UNIT / 2,
+        charOffY - (e.clientY - prev.y) * (CFG.screenH * UNIT / Math.max(1, window.innerHeight))));
       fitCharacter();
     } else if(pointers.size === 2){
       const q = [...pointers.values()];
@@ -266,11 +268,11 @@ function attachGestures(el){
         if(lastDist > 0) charScaleMul = Math.min(5, Math.max(0.1, charScaleMul * d / lastDist));
       } else if(twoMode === "depth"){
         // 2本指上下スワイプ：奥・手前移動（上へ払う＝奥へ、下へ払う＝手前へ）
-        charOffZ = Math.min(CFG.pillarW / 2, Math.max(-CFG.pillarW / 2,
-          charOffZ + cdy * (CFG.screenH / Math.max(1, window.innerHeight))));
+        charOffZ = Math.min(CFG.pillarW * UNIT / 2, Math.max(-CFG.pillarW * UNIT / 2,
+          charOffZ + cdy * (CFG.screenH * UNIT / Math.max(1, window.innerHeight))));
       } else if(twoMode === "horiz"){
-        charOffX = Math.min(CFG.pillarW, Math.max(-CFG.pillarW,
-          charOffX + cdx * (CFG.screenW / Math.max(1, window.innerWidth))));
+        charOffX = Math.min(CFG.pillarW * UNIT, Math.max(-CFG.pillarW * UNIT,
+          charOffX + cdx * (CFG.screenW * UNIT / Math.max(1, window.innerWidth))));
       }
       fitCharacter();
       lastDist = d; lastCx = cx; lastCy = cy;
@@ -294,8 +296,8 @@ function attachGestures(el){
           let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
           for(const sxn of [-1, 1]) for(const syn of [-1, 1]){
             const corner = g.center.clone()
-              .addScaledVector(g.R, sxn * CFG.screenW / 2)
-              .addScaledVector(g.U, syn * CFG.screenH / 2);
+              .addScaledVector(g.R, sxn * CFG.screenW / 2 * UNIT)
+              .addScaledVector(g.U, syn * CFG.screenH / 2 * UNIT);
             const dz = corner.z - eyePos.z;
             const t = Math.abs(dz) > 1e-6 ? (0 - eyePos.z) / dz : 1;
             const px = eyePos.x + t * (corner.x - eyePos.x);
@@ -304,12 +306,12 @@ function attachGestures(el){
             minY = Math.min(minY, py); maxY = Math.max(maxY, py);
           }
           const visW = maxX - minX, visH = maxY - minY;
-          const baseS = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) / charBaseH;
+          const baseS = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) * UNIT / charBaseH;
           const effW = Math.min(charBaseW || charBaseH * 0.5, charBaseH * 0.5);
           const fitS = Math.min(baseS, visH * 0.9 / charBaseH, visW * 0.9 / effW);
           charScaleMul = Math.min(5, Math.max(0.1, fitS / baseS));
-          charOffX = Math.min(CFG.pillarW, Math.max(-CFG.pillarW, (minX + maxX) / 2));
-          charOffY = Math.min(CFG.pillarH / 2, Math.max(-CFG.pillarH / 2,
+          charOffX = Math.min(CFG.pillarW * UNIT, Math.max(-CFG.pillarW * UNIT, (minX + maxX) / 2));
+          charOffY = Math.min(CFG.pillarH * UNIT / 2, Math.max(-CFG.pillarH * UNIT / 2,
             (minY + maxY) / 2 - charBaseH * fitS / 2));
         }
         fitCharacter();
@@ -341,11 +343,11 @@ function tick(){
   // 顔を2秒以上見失ったら既定視点へ戻す（真っ暗防止）
   if(eyeTarget && Date.now() - eyeLastFoundAt > 2000){
     const g = screenGeom();
-    eyeTarget = g.center.clone().addScaledVector(g.N, 0.6).add(new THREE.Vector3(0, 0.08, 0));
+    eyeTarget = g.center.clone().addScaledVector(g.N, 0.6 * UNIT).add(new THREE.Vector3(0, 0.08 * UNIT, 0));
   }
   if(eyePos && (!isFinite(eyePos.x) || !isFinite(eyePos.y) || !isFinite(eyePos.z))){
     const g = screenGeom();
-    eyePos = g.center.clone().addScaledVector(g.N, 0.6).add(new THREE.Vector3(0, 0.08, 0));
+    eyePos = g.center.clone().addScaledVector(g.N, 0.6 * UNIT).add(new THREE.Vector3(0, 0.08 * UNIT, 0));
     eyeTarget = eyePos.clone();
   }
   // 目の位置を平滑化して追従
@@ -359,14 +361,14 @@ function tick(){
     const cs = vrm ? vrm.scene.scale.x : 0;
     const cp = vrm ? vrm.scene.position : { x: 0, y: 0, z: 0 };
     setStatus(
-      "char pos(" + cp.x.toFixed(3) + ", " + cp.y.toFixed(3) + ", " + cp.z.toFixed(3) + ")" +
+      "char pos(" + (cp.x / UNIT).toFixed(3) + ", " + (cp.y / UNIT).toFixed(3) + ", " + (cp.z / UNIT).toFixed(3) + ")" +
       " scale=" + cs.toFixed(3) + " mul=" + charScaleMul.toFixed(2) +
       " baseH=" + charBaseH.toFixed(2) + " baseW=" + charBaseW.toFixed(2) + " rot=" + charRotY.toFixed(2) + "\n" +
       "pillar " + (CFG.pillarW * 100).toFixed(1) + "x" + (CFG.pillarH * 100).toFixed(1) + "cm" +
       " screen " + (CFG.screenW * 100).toFixed(1) + "x" + (CFG.screenH * 100).toFixed(1) + "cm" +
       " lean=" + CFG.leanDeg + " model=" + (loadedModelName || "-") + "\n" +
       (eyeFound ? "👁 " + eyeDist.toFixed(2) + "m" : "👁 顔が見つかりません") +
-      "  eye(" + eyePos.x.toFixed(2) + ", " + eyePos.y.toFixed(2) + ", " + eyePos.z.toFixed(2) + ")"
+      "  eye(" + (eyePos.x / UNIT).toFixed(2) + ", " + (eyePos.y / UNIT).toFixed(2) + ", " + (eyePos.z / UNIT).toFixed(2) + ")"
     );
   }
 }
@@ -376,12 +378,12 @@ function applyOffAxis(w, h){
   const g = screenGeom();
   const E = eyePos;
   const d = g.center.clone().sub(E).dot(g.N); // 目から画面平面までの垂直距離
-  if(d <= 0.02) return;
-  const va = g.center.clone().addScaledVector(g.R, -CFG.screenW / 2).addScaledVector(g.U, -CFG.screenH / 2).sub(E);
-  const vb = g.center.clone().addScaledVector(g.R,  CFG.screenW / 2).addScaledVector(g.U, -CFG.screenH / 2).sub(E);
-  const vc = g.center.clone().addScaledVector(g.R, -CFG.screenW / 2).addScaledVector(g.U,  CFG.screenH / 2).sub(E);
-  const near = Math.max(0.02, d * 0.45);
-  const far = d + CFG.pillarW * 3 + 2;
+  if(d <= 0.02 * UNIT) return;
+  const va = g.center.clone().addScaledVector(g.R, -CFG.screenW / 2 * UNIT).addScaledVector(g.U, -CFG.screenH / 2 * UNIT).sub(E);
+  const vb = g.center.clone().addScaledVector(g.R,  CFG.screenW / 2 * UNIT).addScaledVector(g.U, -CFG.screenH / 2 * UNIT).sub(E);
+  const vc = g.center.clone().addScaledVector(g.R, -CFG.screenW / 2 * UNIT).addScaledVector(g.U,  CFG.screenH / 2 * UNIT).sub(E);
+  const near = Math.max(0.02 * UNIT, d * 0.45);
+  const far = d + CFG.pillarW * UNIT * 3 + 2 * UNIT;
   const left = va.dot(g.R) * near / d;
   const right = vb.dot(g.R) * near / d;
   const bottom = va.dot(g.U) * near / d;
