@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ポータル表示（試作）</title>
+<style>
+  html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden;touch-action:none}
+  #wrap{position:fixed;inset:0;touch-action:none}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #status{position:fixed;left:12px;bottom:12px;color:#9fb3c8;font:13px sans-serif;pointer-events:none;text-shadow:0 1px 3px #000}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js",
+  "@pixiv/three-vrm-animation": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3/lib/three-vrm-animation.module.js"
+} }
+</script>
+</head>
+<body>
+<div id="wrap"></div>
+<div id="status">読み込み中…</div>
+<script type="module">
+// ポータル表示（試作）：スマホを四角柱に立てかけ、インカメラのアイトラッキングで
+// 目の位置を推定し、画面を「柱の中を覗く窓」としてオフアクシス投影で描画する。
+// 目の位置はネイティブ側（ML Kit顔検出）から window.setEye(ex, ey, ez, found) で渡される。
+//   ex: 画像右方向（m） / ey: 画像下方向（m） / ez: カメラからの距離（m）
+const BASE = "https://pluteus.github.io/man_in_the_mirror/";
+const statusEl = document.getElementById("status");
+function setStatus(t){ statusEl.textContent = t || ""; }
+
+// 設定（ネイティブから initPortal で上書き。単位はm・度）
+let CFG = { screenW: 0.07, screenH: 0.155, pillarW: 0.20, pillarH: 0.40, leanDeg: 15, flipX: false, modelName: "" };
+let eyeTarget = null;   // {x,y,z} ワールド座標の目標位置
+let eyePos = null;      // 平滑化済みの目の位置
+let eyeFound = false;
+let eyeDist = 0;
+
+window.initPortal = (json)=>{
+  try{ Object.assign(CFG, JSON.parse(json)); }catch(_){}
+  buildScene();
+};
+window.setEye = (ex, ey, ez, found)=>{
+  eyeFound = !!found;
+  if(!found) return;
+  eyeDist = ez;
+  const g = screenGeom();
+  // カメラは画面上端中央にあるものとして、カメラ座標系→ワールド座標系へ変換
+  const sx = CFG.flipX ? ex : -ex; // インカメラ画像の右はワールドの左
+  eyeTarget = g.camPos.clone()
+    .addScaledVector(g.R, sx)
+    .addScaledVector(g.U, -ey)
+    .addScaledVector(g.N, ez);
+};
+
+let THREE, renderer, scene, camera, mixer = null, vrm = null;
+let motions = [], motionIdx = 0, vrmaLoader = null, animM = null;
+let boxGroup = null;
+
+function screenGeom(){
+  const lean = CFG.leanDeg * Math.PI / 180;
+  const R = new THREE.Vector3(1, 0, 0);
+  const U = new THREE.Vector3(0, Math.cos(lean), -Math.sin(lean)); // 画面の上方向（後ろへ倒れる）
+  const N = new THREE.Vector3(0, Math.sin(lean), Math.cos(lean));  // 画面の法線（視聴者側）
+  // 画面下端は床の上、上端が柱の前面（z = pillarW/2）に触れる配置
+  const bottom = new THREE.Vector3(0, 0, CFG.pillarW / 2 + CFG.screenH * Math.sin(lean));
+  const center = bottom.clone().addScaledVector(U, CFG.screenH / 2);
+  const camPos = bottom.clone().addScaledVector(U, CFG.screenH - 0.012);
+  return { R, U, N, bottom, center, camPos };
+}
+
+async function buildScene(){
+  if(!THREE){
+    THREE = await import("three");
+    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+    const vrmM = await import("@pixiv/three-vrm");
+    animM = await import("@pixiv/three-vrm-animation");
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 1);
+    document.getElementById("wrap").appendChild(renderer.domElement);
+    scene = new THREE.Scene();
+    scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+    const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(0.4, 1.2, 0.8); scene.add(key);
+    const fill = new THREE.DirectionalLight(0xaac4ff, 0.9); fill.position.set(-0.6, 0.8, -0.4); scene.add(fill);
+    camera = new THREE.PerspectiveCamera(40, 1, 0.01, 10);
+    camera.matrixAutoUpdate = false;
+    window._vrmLoader = new GLTFLoader();
+    window._vrmLoader.register((parser)=> new vrmM.VRMLoaderPlugin(parser));
+    vrmaLoader = new GLTFLoader();
+    vrmaLoader.register((parser)=> new animM.VRMAnimationLoaderPlugin(parser));
+    renderer.domElement.addEventListener("pointerdown", ()=> nextMotion());
+    requestAnimationFrame(tick);
+    loadCharacter();
+  }
+  // 柱の内側（箱）を組み直す
+  if(boxGroup){ scene.remove(boxGroup); }
+  boxGroup = new THREE.Group();
+  const W = CFG.pillarW, Hh = CFG.pillarH;
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(W, Hh, W),
+    new THREE.MeshStandardMaterial({ color: 0x2a3350, roughness: 0.95, side: THREE.BackSide })
+  );
+  box.position.y = Hh / 2;
+  boxGroup.add(box);
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(W, Hh, W)),
+    new THREE.LineBasicMaterial({ color: 0x7fa8e0 })
+  );
+  edges.position.y = Hh / 2;
+  boxGroup.add(edges);
+  const grid = new THREE.GridHelper(W, 4, 0x4a6aa8, 0x33456e);
+  grid.position.y = 0.001;
+  boxGroup.add(grid);
+  scene.add(boxGroup);
+  fitCharacter();
+  const g = screenGeom();
+  if(!eyePos) eyePos = g.center.clone().addScaledVector(g.N, 0.6).add(new THREE.Vector3(0, 0.08, 0));
+  if(!eyeTarget) eyeTarget = eyePos.clone();
+}
+
+function fitCharacter(){
+  if(!vrm) return;
+  const bbox = new THREE.Box3().setFromObject(vrm.scene);
+  const h = Math.max(0.01, bbox.max.y - bbox.min.y);
+  const s = (CFG.pillarH * 0.85) / h;
+  vrm.scene.scale.setScalar(s);
+  vrm.scene.position.set(0, -bbox.min.y * s, 0);
+}
+
+async function fetchList(name){
+  try{
+    const t = await (await fetch(BASE + name)).text();
+    return t.split(/\r?\n/).map(l => l.split(",")[0].trim()).filter(l => l);
+  }catch(_){ return []; }
+}
+
+async function loadCharacter(){
+  setStatus("モデル読み込み中…");
+  try{
+    let model = CFG.modelName;
+    if(!model){
+      const list = await fetchList("vrm.txt");
+      model = list[0] || "AliciaSolid.vrm";
+    }
+    const gltf = await window._vrmLoader.loadAsync(BASE + "vrm/" + encodeURIComponent(model));
+    vrm = gltf.userData.vrm;
+    scene.add(vrm.scene);
+    fitCharacter();
+    motions = await fetchList("vrma.txt");
+    if(motions.length) await playMotion(0);
+    setStatus("");
+  }catch(e){
+    setStatus("モデル読み込み失敗：" + (e && e.message ? e.message : e));
+  }
+}
+
+async function playMotion(i){
+  if(!vrm || !motions.length) return;
+  motionIdx = ((i % motions.length) + motions.length) % motions.length;
+  try{
+    const gltf = await vrmaLoader.loadAsync(BASE + "vrma/" + encodeURIComponent(motions[motionIdx]));
+    const anims = gltf.userData.vrmAnimations;
+    if(!anims || !anims.length) return;
+    const clip = animM.createVRMAnimationClip(anims[0], vrm);
+    if(!mixer) mixer = new THREE.AnimationMixer(vrm.scene);
+    mixer.stopAllAction();
+    const action = mixer.clipAction(clip);
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.play();
+  }catch(_){}
+}
+function nextMotion(){ playMotion(motionIdx + 1); }
+
+let lastT = performance.now();
+function tick(){
+  requestAnimationFrame(tick);
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  if(!renderer) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  if(mixer) mixer.update(dt);
+  if(vrm) vrm.update(dt);
+  // 目の位置を平滑化して追従
+  if(eyeTarget && eyePos){
+    const k = 1 - Math.exp(-dt * 14);
+    eyePos.lerp(eyeTarget, k);
+  }
+  applyOffAxis(w, h);
+  renderer.render(scene, camera);
+  if(eyePos){
+    setStatus((eyeFound ? "👁 " + eyeDist.toFixed(2) + "m" : "👁 顔が見つかりません") +
+      "  eye(" + eyePos.x.toFixed(2) + ", " + eyePos.y.toFixed(2) + ", " + eyePos.z.toFixed(2) + ")");
+  }
+}
+
+function applyOffAxis(w, h){
+  if(!eyePos) return;
+  const g = screenGeom();
+  const E = eyePos;
+  const d = g.center.clone().sub(E).dot(g.N); // 目から画面平面までの垂直距離
+  if(d <= 0.02) return;
+  const va = g.center.clone().addScaledVector(g.R, -CFG.screenW / 2).addScaledVector(g.U, -CFG.screenH / 2).sub(E);
+  const vb = g.center.clone().addScaledVector(g.R,  CFG.screenW / 2).addScaledVector(g.U, -CFG.screenH / 2).sub(E);
+  const vc = g.center.clone().addScaledVector(g.R, -CFG.screenW / 2).addScaledVector(g.U,  CFG.screenH / 2).sub(E);
+  const near = Math.max(0.02, d * 0.9);
+  const far = d + CFG.pillarW * 3 + 2;
+  const left = va.dot(g.R) * near / d;
+  const right = vb.dot(g.R) * near / d;
+  const bottom = va.dot(g.U) * near / d;
+  const top = vc.dot(g.U) * near / d;
+  camera.projectionMatrix.makePerspective(left, right, top, bottom, near, far);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  const m = new THREE.Matrix4().makeBasis(g.R, g.U, g.N);
+  m.setPosition(E);
+  camera.matrix.copy(m);
+  camera.matrixWorldNeedsUpdate = true;
+  camera.updateMatrixWorld(true);
+}
+</script>
+</body>
+</html>

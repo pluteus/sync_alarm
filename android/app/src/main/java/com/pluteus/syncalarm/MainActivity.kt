@@ -1059,6 +1059,21 @@ class MainActivity : AppCompatActivity() {
         dlg.updInstallBtn.setOnClickListener {
             updApkId?.let { UpdateChecker.openDownload(this, it) }
         }
+        // ポータル表示（試作）：柱寸法・角度を保存して開始
+        dlg.portalWCm.setText(Prefs.portalPillarWCm(this).toString())
+        dlg.portalHCm.setText(Prefs.portalPillarHCm(this).toString())
+        dlg.portalLeanDeg.setText(Prefs.portalLeanDeg(this).toString())
+        dlg.portalFlipX.isChecked = Prefs.portalFlipX(this)
+        dlg.portalStartBtn.setOnClickListener {
+            Prefs.setPortal(
+                this,
+                dlg.portalWCm.text.toString().toFloatOrNull() ?: 20f,
+                dlg.portalHCm.text.toString().toFloatOrNull() ?: 40f,
+                dlg.portalLeanDeg.text.toString().toFloatOrNull() ?: 15f,
+                dlg.portalFlipX.isChecked
+            )
+            startActivity(Intent(this, PortalActivity::class.java))
+        }
         // 表示言語（この端末のみ）
         fun refreshLangBtns() {
             val en = Prefs.lang(this) == "en"

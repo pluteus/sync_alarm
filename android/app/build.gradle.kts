@@ -17,8 +17,8 @@ android {
         applicationId = "com.pluteus.syncalarm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 56
-        versionName = "3.35"
+        versionCode = 57
+        versionName = "3.36"
         // WebRTCライブラリのネイティブ部分は実機アーキテクチャのみに絞ってAPKを小さく保つ
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -66,6 +66,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation("com.google.android.gms:play-services-ads:23.3.0")
+    implementation("com.google.mlkit:face-detection:16.1.7") // ポータル表示のアイトラッキング
     // 端末内ファイルの同期は Firestore への分割保存経由（CloudFiles.kt）
 
 }

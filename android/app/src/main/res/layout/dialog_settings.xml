@@ -459,6 +459,101 @@
                     android:text="モデルを選ぶと各端末にダウンロードされます。Android版では端末内ファイル（local:）のモデルは表示できません。"
                     android:textColor="@color/muted"
                     android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:text="ポータル表示（試作・アイトラッキング）"
+                    android:textColor="@color/text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="スマホを四角柱に立てかけ、インカメラで目の位置を推定して柱の中を覗くように表示します。柱の寸法と立てかけ角度を入力してください。"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="柱の幅(cm)"
+                        android:textColor="@color/muted"
+                        android:textSize="12.5sp" />
+
+                    <EditText
+                        android:id="@+id/portalWCm"
+                        android:layout_width="72dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:inputType="numberDecimal"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:text="柱の高さ(cm)"
+                        android:textColor="@color/muted"
+                        android:textSize="12.5sp" />
+
+                    <EditText
+                        android:id="@+id/portalHCm"
+                        android:layout_width="72dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:inputType="numberDecimal"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="立てかけ角度(°)"
+                        android:textColor="@color/muted"
+                        android:textSize="12.5sp" />
+
+                    <EditText
+                        android:id="@+id/portalLeanDeg"
+                        android:layout_width="72dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:inputType="numberDecimal"
+                        android:textSize="13sp" />
+
+                    <CheckBox
+                        android:id="@+id/portalFlipX"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:text="目の左右反転"
+                        android:textColor="@color/muted"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/portalStartBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="ポータル表示を開始" />
             </LinearLayout>
 
             <!-- 更新 -->

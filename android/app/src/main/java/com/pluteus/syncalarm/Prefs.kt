@@ -132,6 +132,20 @@ object Prefs {
         sp(ctx).edit().putInt("secFold_$key", v.coerceIn(0, 2)).apply()
     }
 
+    /** ポータル表示（試作）の柱寸法・立てかけ角度・左右反転。 */
+    fun portalPillarWCm(ctx: Context): Float = sp(ctx).getFloat("portalPillarWCm", 20f)
+    fun portalPillarHCm(ctx: Context): Float = sp(ctx).getFloat("portalPillarHCm", 40f)
+    fun portalLeanDeg(ctx: Context): Float = sp(ctx).getFloat("portalLeanDeg", 15f)
+    fun portalFlipX(ctx: Context): Boolean = sp(ctx).getBoolean("portalFlipX", false)
+    fun setPortal(ctx: Context, wCm: Float, hCm: Float, leanDeg: Float, flipX: Boolean) {
+        sp(ctx).edit()
+            .putFloat("portalPillarWCm", wCm.coerceIn(5f, 100f))
+            .putFloat("portalPillarHCm", hCm.coerceIn(10f, 200f))
+            .putFloat("portalLeanDeg", leanDeg.coerceIn(0f, 60f))
+            .putBoolean("portalFlipX", flipX)
+            .apply()
+    }
+
     /** 時刻サーバー（全端末で同期する設定の端末側キャッシュ）。 */
     fun timeServer(ctx: Context): String =
         sp(ctx).getString(KEY_TIME_SERVER, null) ?: TimeSync.DEFAULT_SERVER
