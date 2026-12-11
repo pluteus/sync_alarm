@@ -23,6 +23,47 @@ object UpdateChecker {
 
     private data class ApkInfo(val id: String, val modifiedText: String, val modifiedMs: Long)
 
+    /** 現在のバージョン表示（例："3.34 (55)"）。 */
+    fun currentVersion(ctx: Context): String = try {
+        val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        @Suppress("DEPRECATION")
+        "${pi.versionName} (${pi.versionCode})"
+    } catch (e: Exception) {
+        "?"
+    }
+
+    sealed class ManualResult {
+        object Failed : ManualResult()
+        data class UpToDate(val modifiedText: String) : ManualResult()
+        data class Available(val id: String, val modifiedText: String) : ManualResult()
+    }
+
+    /** 設定の「更新」タブからの手動確認（促し済みでも結果を返す）。 */
+    suspend fun checkManual(ctx: Context): ManualResult {
+        val found = withContext(Dispatchers.IO) { fetchLatest() } ?: return ManualResult.Failed
+        if (found.modifiedMs > 0) {
+            val installedAt = try {
+                @Suppress("DEPRECATION")
+                ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
+            } catch (e: Exception) {
+                0L
+            }
+            if (installedAt > 0 && found.modifiedMs <= installedAt) {
+                return ManualResult.UpToDate(found.modifiedText)
+            }
+        }
+        return ManualResult.Available(found.id, found.modifiedText)
+    }
+
+    fun openDownload(ctx: Context, id: String) {
+        try {
+            ctx.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://drive.google.com/uc?export=download&id=" + id))
+            )
+        } catch (e: Exception) {
+        }
+    }
+
     suspend fun check(ctx: Context) {
         val found = withContext(Dispatchers.IO) { fetchLatest() } ?: return
         val key = found.id + "|" + found.modifiedText

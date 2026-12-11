@@ -81,6 +81,14 @@
             android:textSize="12sp" />
 
         <Button
+            android:id="@+id/memoClearBtn"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="8dp"
+            android:text="🗑"
+            android:textSize="16sp" />
+
+        <Button
             android:id="@+id/memoCloseBtn"
             android:layout_width="46dp"
             android:layout_height="46dp"

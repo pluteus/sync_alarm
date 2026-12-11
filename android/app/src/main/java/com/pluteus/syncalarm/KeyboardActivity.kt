@@ -49,6 +49,8 @@ class KeyboardActivity : AppCompatActivity() {
         MemoStore.start(this)
         myOpenAt = TimeSync.now(this)
         MemoStore.claimScreen(this, "kbd")
+        MemoStore.refreshFromServer(this) // 引き継ぎ：最新内容とキャレットを取り込む
+        binding.kbdClearBtn.setOnClickListener { MemoStore.setLocal(this, "", 0); syncOsInput() }
         binding.kbdCloseBtn.setOnClickListener { finish() }
         binding.kbdDelLineBtn.setOnClickListener { deleteCurrentLine() }
         attachOutsideSwipe()

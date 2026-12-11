@@ -50,6 +50,13 @@
             android:layout_weight="1" />
 
         <Button
+            android:id="@+id/kbdClearBtn"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:text="🗑"
+            android:textSize="16sp" />
+
+        <Button
             android:id="@+id/kbdCloseBtn"
             android:layout_width="46dp"
             android:layout_height="46dp"

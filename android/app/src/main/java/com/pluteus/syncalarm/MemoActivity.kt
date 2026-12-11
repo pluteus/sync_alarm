@@ -39,6 +39,7 @@ class MemoActivity : AppCompatActivity() {
         MemoStore.start(this)
         myOpenAt = TimeSync.now(this)
         MemoStore.claimScreen(this, "memo")
+        MemoStore.refreshFromServer(this) // 引き継ぎ：最新内容とキャレットを取り込む
 
         binding.memoToKbdBtn.setOnClickListener {
             startActivity(Intent(this, KeyboardActivity::class.java))
@@ -218,6 +219,7 @@ class MemoActivity : AppCompatActivity() {
             }
         }
 
+        binding.memoClearBtn.setOnClickListener { MemoStore.setLocal(this, "", 0) }
         binding.memoCloseBtn.setOnClickListener { finish() }
         MemoStore.onSyncState = { msg -> binding.memoSyncState.text = msg }
     }

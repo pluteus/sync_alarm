@@ -79,6 +79,14 @@
             android:layout_weight="1"
             android:text="ホロ"
             android:textSize="12.5sp" />
+
+        <Button
+            android:id="@+id/tabUpdBtn"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="更新"
+            android:textSize="12.5sp" />
     </LinearLayout>
 
     <ScrollView
@@ -449,6 +457,53 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="モデルを選ぶと各端末にダウンロードされます。Android版では端末内ファイル（local:）のモデルは表示できません。"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 更新 -->
+            <LinearLayout
+                android:id="@+id/secUpd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/updVersionLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/updCheckBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="更新を確認" />
+
+                <TextView
+                    android:id="@+id/updStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="@color/muted"
+                    android:textSize="12.5sp" />
+
+                <Button
+                    android:id="@+id/updInstallBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="インストール"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Google Driveの更新用フォルダにある app-debug.apk と比較します。インストールを押すとダウンロードが開くので、APKをタップしてインストールしてください。"
                     android:textColor="@color/muted"
                     android:textSize="12sp" />
             </LinearLayout>

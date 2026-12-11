@@ -321,6 +321,46 @@ object MemoStore {
     }
 
     /** 共有メモ／共有キーボードを開いたことを宣言する（排他利用：後から開いた端末が優先）。 */
+    /** 引き継ぎ時：サーバーの最新内容とキャレット位置を取り込む（未送信の自分の編集がある場合はそちらを優先）。 */
+    fun refreshFromServer(ctx: Context) {
+        if (dirty) return
+        val uid = Repo.uid() ?: return
+        val doc = Repo.memoDoc(uid) ?: return
+        doc.get(com.google.firebase.firestore.Source.SERVER).addOnSuccessListener { snap ->
+            if (dirty || !snap.exists()) return@addOnSuccessListener
+            val t = snap.getString("text")
+            val c = snap.getLong("caret")?.toInt()
+            var changed = false
+            if (t != null && t != text) {
+                text = t
+                lastSent = t
+                undoStack.clear(); redoStack.clear()
+                undoStack.add(HistState(t, c ?: caret))
+                changed = true
+            }
+            if (c != null) {
+                val nc = c.coerceIn(0, text.length)
+                if (nc != caret) { caret = nc; changed = true }
+                lastSentCaret = caret
+            }
+            val z = snap.getDouble("zoom")?.toFloat()
+            if (z != null) {
+                val nz = z.coerceIn(0.6f, 4f)
+                if (nz != zoom) { zoom = nz; fontSp = 18f * zoom; changed = true }
+            }
+            val rr = snap.getLong("rot")?.toInt()
+            if (rr != null) {
+                val nr = ((rr % 360) + 360) % 360
+                if (nr != rot) { rot = nr; changed = true }
+            }
+            if (changed) {
+                persist(ctx)
+                onRemoteUpdate?.invoke()
+                onHistoryChanged?.invoke()
+            }
+        }
+    }
+
     fun claimScreen(ctx: Context, kind: String) {
         val uid = Repo.uid() ?: return
         val doc = Repo.memoDoc(uid) ?: return

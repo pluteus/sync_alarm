@@ -25,13 +25,6 @@
                 android:textColor="@color/text"
                 android:textSize="19sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="この端末にダウンロード済みのファイル（削除と再アップロード）"
-                android:textColor="@color/muted"
-                android:textSize="12sp" />
         </LinearLayout>
 
         <Button

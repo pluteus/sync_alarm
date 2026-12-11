@@ -25,13 +25,6 @@
                 android:textColor="@color/text"
                 android:textSize="19sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="転送・読み込み・エラー（この端末の記録、最新200件）"
-                android:textColor="@color/muted"
-                android:textSize="12sp" />
         </LinearLayout>
 
         <Button

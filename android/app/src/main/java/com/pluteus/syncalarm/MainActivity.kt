@@ -59,6 +59,7 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var signInClient: GoogleSignInClient? = null
     private var alarms: List<AlarmItem> = emptyList()
     private var timers: List<TimerItem> = emptyList()
@@ -157,11 +158,21 @@ class MainActivity : AppCompatActivity() {
         applySecVisibility()
         applyLanguage()
         binding.memoBtn.setOnClickListener {
-            startActivity(android.content.Intent(this, MemoActivity::class.java))
+            if (isOnline()) startActivity(android.content.Intent(this, MemoActivity::class.java))
+            else android.widget.Toast.makeText(this, Lang.s(this, "オフラインのため開けません"), android.widget.Toast.LENGTH_SHORT).show()
         }
         binding.kbdBtn.setOnClickListener {
-            startActivity(android.content.Intent(this, KeyboardActivity::class.java))
+            if (isOnline()) startActivity(android.content.Intent(this, KeyboardActivity::class.java))
+            else android.widget.Toast.makeText(this, Lang.s(this, "オフラインのため開けません"), android.widget.Toast.LENGTH_SHORT).show()
         }
+        applyOnlineState()
+        // 接続状態の変化でメモ／キーボードボタンの灰色表示を切り替える
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        netCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { runOnUiThread { applyOnlineState() } }
+            override fun onLost(network: android.net.Network) { runOnUiThread { applyOnlineState() } }
+        }
+        cm?.registerDefaultNetworkCallback(netCallback!!)
         binding.storageBtn.setOnClickListener {
             startActivity(Intent(this, StorageActivity::class.java))
         }
@@ -240,8 +251,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        netCallback?.let {
+            try { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } catch (e: Exception) {}
+        }
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
+        applyOnlineState()
         mainResumed = true
         handler.removeCallbacks(ticker)
         handler.post(ticker)
@@ -865,6 +884,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isOnline(): Boolean {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /** オフライン時は共有メモ／共有キーボードのボタンを灰色にする（開けない）。 */
+    private fun applyOnlineState() {
+        val off = !isOnline()
+        binding.memoBtn.alpha = if (off) 0.35f else 1f
+        binding.kbdBtn.alpha = if (off) 0.35f else 1f
+    }
+
     private fun toggleSec(key: String) {
         Prefs.setSecFold(this, key, (Prefs.secFold(this, key) + 1) % 3)
         applySecVisibility()
@@ -888,6 +920,10 @@ class MainActivity : AppCompatActivity() {
         dlg.tabPermBtn.text = if (Prefs.lang(this) == "en") "Permissions" else "許可"
         dlg.tabDevBtn.text = if (Prefs.lang(this) == "en") "Devices" else "端末"
         dlg.tabLangBtn.text = if (Prefs.lang(this) == "en") "UI" else "UI設定"
+        dlg.tabUpdBtn.text = Lang.s(this, "更新")
+        dlg.updCheckBtn.text = Lang.s(this, "更新を確認")
+        dlg.updInstallBtn.text = Lang.s(this, "インストール")
+        dlg.updVersionLabel.text = Lang.s(this, "現在のバージョン") + "：" + UpdateChecker.currentVersion(this)
         dlg.themeLabel.text = Lang.s(this, "テーマ")
         dlg.themeDarkBtn.text = Lang.s(this, "ダーク")
         dlg.themeLightBtn.text = Lang.s(this, "ライト")
@@ -990,14 +1026,39 @@ class MainActivity : AppCompatActivity() {
     private fun showSettingsDialog() {
         val dlg = DialogSettingsBinding.inflate(LayoutInflater.from(this))
         // タブ切り替え（標準／確実に鳴らすための許可／接続中の端末／表示言語設定）
-        val tabBtns = listOf(dlg.tabStdBtn, dlg.tabPermBtn, dlg.tabDevBtn, dlg.tabLangBtn, dlg.tabHoloBtn)
-        val tabSecs = listOf(dlg.secStd, dlg.secPerm, dlg.secDev, dlg.secLang, dlg.secHolo)
+        val tabBtns = listOf(dlg.tabStdBtn, dlg.tabPermBtn, dlg.tabDevBtn, dlg.tabLangBtn, dlg.tabHoloBtn, dlg.tabUpdBtn)
+        val tabSecs = listOf(dlg.secStd, dlg.secPerm, dlg.secDev, dlg.secLang, dlg.secHolo, dlg.secUpd)
         fun selectTab(i: Int) {
             tabSecs.forEachIndexed { j, sec -> sec.visibility = if (i == j) View.VISIBLE else View.GONE }
             tabBtns.forEachIndexed { j, btn -> btn.alpha = if (i == j) 1f else 0.55f }
         }
         tabBtns.forEachIndexed { i, btn -> btn.setOnClickListener { selectTab(i) } }
         selectTab(0)
+        // 更新タブ：現在のバージョン＋Google Driveへの更新確認とインストール
+        dlg.updVersionLabel.text = Lang.s(this, "現在のバージョン") + "：" + UpdateChecker.currentVersion(this)
+        var updApkId: String? = null
+        dlg.updCheckBtn.setOnClickListener {
+            dlg.updStatus.text = Lang.s(this, "確認中…")
+            dlg.updInstallBtn.visibility = View.GONE
+            updApkId = null
+            lifecycleScope.launch {
+                when (val r = UpdateChecker.checkManual(this@MainActivity)) {
+                    is UpdateChecker.ManualResult.Available -> {
+                        updApkId = r.id
+                        dlg.updStatus.text = Lang.s(this@MainActivity, "新しいバージョンがあります。") +
+                            if (r.modifiedText.isNotEmpty()) "（app-debug.apk: " + r.modifiedText + "）" else ""
+                        dlg.updInstallBtn.visibility = View.VISIBLE
+                    }
+                    is UpdateChecker.ManualResult.UpToDate ->
+                        dlg.updStatus.text = Lang.s(this@MainActivity, "最新バージョンです。")
+                    is UpdateChecker.ManualResult.Failed ->
+                        dlg.updStatus.text = Lang.s(this@MainActivity, "確認に失敗しました（オフライン？）。")
+                }
+            }
+        }
+        dlg.updInstallBtn.setOnClickListener {
+            updApkId?.let { UpdateChecker.openDownload(this, it) }
+        }
         // 表示言語（この端末のみ）
         fun refreshLangBtns() {
             val en = Prefs.lang(this) == "en"
