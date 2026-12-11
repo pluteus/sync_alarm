@@ -36,7 +36,7 @@ window.addEventListener("error", (e)=>{
 function setStatus(t){ statusEl.textContent = t || ""; }
 
 // 設定（ネイティブから initPortal で上書き。単位はm・度）
-let CFG = { screenW: 0.07, screenH: 0.155, pillarW: 0.07, pillarH: 0.155, leanDeg: 90, flipX: false, modelName: "", motionName: "" };
+let CFG = { screenW: 0.07, screenH: 0.155, pillarW: 0.07, pillarH: 0.155, leanDeg: 90, flipX: false, modelName: "", motionName: "", position: "front" };
 let eyeTarget = null;   // {x,y,z} ワールド座標の目標位置
 let eyePos = null;      // 平滑化済みの目の位置
 let eyeFound = false;
@@ -45,6 +45,7 @@ let eyeDist = 0;
 window.initPortal = (json)=>{
   try{ Object.assign(CFG, JSON.parse(json)); }catch(_){}
   buildScene();
+  fitCharacter();
 };
 let eyeLastFoundAt = 0;
 window.setEye = (ex, ey, ez, found)=>{
@@ -73,6 +74,16 @@ let charOffX = 0;       // 2本指スワイプで水平移動（m）
 let charOffZ = 0;       // 2本指上下スワイプで奥・手前移動（m）
 let charOffY = 0;       // 1本指上下スワイプで上下移動（m）
 let charRotY = 0;       // 1本指スワイプでその場回転
+function baseRotY(){
+  // ホログラム設定の配置（正面/背面/右側/左側/頭上）を初期向きに反映する
+  // 頭上はポータル窓では正面として扱う
+  switch(CFG.position){
+    case "back": return Math.PI;
+    case "right": return -Math.PI / 2;
+    case "left": return Math.PI / 2;
+    default: return 0;
+  }
+}
 let boxGroup = null;
 let charPivot = null; // ホログラム表示と同じく親グループでスケールする
 
@@ -85,7 +96,7 @@ function screenGeom(){
   // 画面下端は床の上、上端が柱の前面（z = pillarW/2）に触れる配置
   const bottom = new THREE.Vector3(0, 0, (CFG.pillarW / 2 + CFG.screenH * Math.sin(lean)) * UNIT);
   const center = bottom.clone().addScaledVector(U, CFG.screenH / 2 * UNIT);
-  const camPos = bottom.clone().addScaledVector(U, (CFG.screenH - 0.012) * UNIT);
+  const camPos = bottom.clone().addScaledVector(U, CFG.screenH * UNIT); // インカメラは画面上辺の中心
   return { R, U, N, bottom, center, camPos };
 }
 
@@ -164,7 +175,7 @@ function fitCharacter(){
   if(charPivot){
     charPivot.scale.setScalar(s);
     charPivot.position.set(charOffX, -bbox.min.y * s + charOffY, charOffZ);
-    charPivot.rotation.y = charRotY;
+    charPivot.rotation.y = baseRotY() + charRotY;
   }
 }
 
@@ -251,7 +262,7 @@ function attachGestures(el){
     if(pointers.size === 1){
       // 1本指左右スワイプ：その場で回転／上下スワイプ：上下移動
       charRotY += (e.clientX - prev.x) * 0.01;
-      if(charPivot) charPivot.rotation.y = charRotY;
+      if(charPivot) charPivot.rotation.y = baseRotY() + charRotY;
       charOffY = Math.min(CFG.pillarH * UNIT / 2, Math.max(-CFG.pillarH * UNIT / 2,
         charOffY - (e.clientY - prev.y) * (CFG.screenH * UNIT / Math.max(1, window.innerHeight))));
       fitCharacter();
@@ -377,7 +388,7 @@ function tick(){
       " worldH=" + (charWorldH / UNIT * 100).toFixed(1) + "cm\n" +
       "pillar " + (CFG.pillarW * 100).toFixed(1) + "x" + (CFG.pillarH * 100).toFixed(1) + "cm" +
       " screen " + (CFG.screenW * 100).toFixed(1) + "x" + (CFG.screenH * 100).toFixed(1) + "cm" +
-      " lean=" + CFG.leanDeg + " model=" + (loadedModelName || "-") + "\n" +
+      " lean=" + CFG.leanDeg + " pos=" + CFG.position + " model=" + (loadedModelName || "-") + "\n" +
       (eyeFound ? "👁 " + eyeDist.toFixed(2) + "m" : "👁 顔が見つかりません") +
       "  eye(" + (eyePos.x / UNIT).toFixed(2) + ", " + (eyePos.y / UNIT).toFixed(2) + ", " + (eyePos.z / UNIT).toFixed(2) + ")"
     );

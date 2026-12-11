@@ -173,14 +173,15 @@ class PortalActivity : AppCompatActivity() {
         screenH = screenH.coerceIn(0.08, 0.25)
         val json = String.format(
             Locale.US,
-            "{\"screenW\":%.4f,\"screenH\":%.4f,\"pillarW\":%.3f,\"pillarH\":%.3f,\"leanDeg\":%.1f,\"flipX\":%b,\"modelName\":\"%s\",\"motionName\":\"%s\"}",
+            "{\"screenW\":%.4f,\"screenH\":%.4f,\"pillarW\":%.3f,\"pillarH\":%.3f,\"leanDeg\":%.1f,\"flipX\":%b,\"modelName\":\"%s\",\"motionName\":\"%s\",\"position\":\"%s\"}",
             screenW, screenH,
             Prefs.portalPillarWCm(this) / 100.0,
             Prefs.portalPillarHCm(this) / 100.0,
             Prefs.portalLeanDeg(this).toDouble(),
             Prefs.portalFlipX(this),
             modelName.replace("\"", ""),
-            motionName.replace("\"", "")
+            motionName.replace("\"", ""),
+            Prefs.holoPosition(this)
         )
         webView.evaluateJavascript("window.initPortal && window.initPortal('$json')", null)
         LogStore.add(
