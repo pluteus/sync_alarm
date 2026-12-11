@@ -8,7 +8,7 @@
   html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden;touch-action:none}
   #wrap{position:fixed;inset:0;touch-action:none}
   canvas{display:block;width:100%;height:100%;touch-action:none}
-  #status{position:fixed;left:12px;bottom:12px;color:#9fb3c8;font:13px sans-serif;pointer-events:none;text-shadow:0 1px 3px #000}
+  #status{position:fixed;left:12px;bottom:12px;color:#9fb3c8;font:13px sans-serif;pointer-events:none;text-shadow:0 1px 3px #000;white-space:pre-line}
 </style>
 <script type="importmap">
 { "imports": {
@@ -65,6 +65,7 @@ let motions = [], motionIdx = 0, vrmaLoader = null, animM = null;
 let loadedModelName = "";
 let charScaleMul = 1;   // ピンチでリサイズ
 let charOffX = 0;       // 2本指スワイプで水平移動（m）
+let charOffZ = 0;       // 2本指上下スワイプで奥・手前移動（m）
 let charRotY = 0;       // 1本指スワイプでその場回転
 let boxGroup = null;
 
@@ -153,7 +154,7 @@ function fitCharacter(){
   const bbox = { min: { y: charBaseMinY } };
   const s = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) / h * charScaleMul; // 高さと幅の両方に収める
   vrm.scene.scale.setScalar(s);
-  vrm.scene.position.set(charOffX, -bbox.min.y * s, 0);
+  vrm.scene.position.set(charOffX, -bbox.min.y * s, charOffZ);
   vrm.scene.rotation.y = charRotY;
 }
 
@@ -210,7 +211,7 @@ function nextMotion(){ playMotion(motionIdx + 1); }
 function attachGestures(el){
   const pointers = new Map();
   let downAt = 0, downX = 0, downY = 0, moved = 0;
-  let lastDist = 0, lastCx = 0;
+  let lastDist = 0, lastCx = 0, lastCy = 0;
   let tapTimer = 0, lastTapAt = 0;
   el.addEventListener("pointerdown", (e)=>{
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -220,6 +221,7 @@ function attachGestures(el){
       const q = [...pointers.values()];
       lastDist = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
       lastCx = (q[0].x + q[1].x) / 2;
+      lastCy = (q[0].y + q[1].y) / 2;
     }
   });
   el.addEventListener("pointermove", (e)=>{
@@ -235,17 +237,22 @@ function attachGestures(el){
       const q = [...pointers.values()];
       const d = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
       const cx = (q[0].x + q[1].x) / 2;
-      const pinch = d - lastDist, cdx = cx - lastCx;
-      if(Math.abs(pinch) >= Math.abs(cdx)){
+      const cy = (q[0].y + q[1].y) / 2;
+      const pinch = d - lastDist, cdx = cx - lastCx, cdy = cy - lastCy;
+      if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
         // ピンチ：キャラクターをリサイズ
         if(lastDist > 0) charScaleMul = Math.min(5, Math.max(0.1, charScaleMul * d / lastDist));
+      } else if(Math.abs(cdy) >= Math.abs(cdx)){
+        // 2本指上下スワイプ：奥・手前移動（上へ払う＝奥へ、下へ払う＝手前へ）
+        charOffZ = Math.min(CFG.pillarW, Math.max(-CFG.pillarW,
+          charOffZ + cdy * (CFG.screenH / Math.max(1, window.innerHeight))));
       } else {
         // 2本指スワイプ：水平移動
         charOffX = Math.min(CFG.pillarW, Math.max(-CFG.pillarW,
           charOffX + cdx * (CFG.screenW / Math.max(1, window.innerWidth))));
       }
       fitCharacter();
-      lastDist = d; lastCx = cx;
+      lastDist = d; lastCx = cx; lastCy = cy;
     }
   });
   const end = (e)=>{
@@ -257,7 +264,18 @@ function attachGestures(el){
         // ダブルタップ：キャラクターが画面内に収まるようサイズ・位置・向きをリセット
         lastTapAt = 0;
         if(tapTimer){ clearTimeout(tapTimer); tapTimer = 0; }
-        charScaleMul = 1; charOffX = 0; charRotY = 0;
+        charOffX = 0; charOffZ = 0; charRotY = 0;
+        // 現在の目の位置から窓越しに見える高さに収まるようサイズを決める
+        charScaleMul = 1;
+        if(eyePos && charBaseH){
+          const g = screenGeom();
+          const dScreen = Math.max(0.05, g.center.clone().sub(eyePos).dot(g.N));
+          const dChar = dScreen + CFG.pillarW / 2;
+          const visH = CFG.screenH * dChar / dScreen;
+          const fitS = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0, visH * 0.9) / charBaseH;
+          const baseS = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) / charBaseH;
+          charScaleMul = Math.min(5, Math.max(0.1, fitS / baseS));
+        }
         fitCharacter();
         try{ window.AndroidPortal && window.AndroidPortal.log("読込", "ポータル：ダブルタップでキャラ位置をリセット"); }catch(_){}
       } else {
@@ -302,8 +320,18 @@ function tick(){
   applyOffAxis(w, h);
   renderer.render(scene, camera);
   if(eyePos){
-    setStatus((eyeFound ? "👁 " + eyeDist.toFixed(2) + "m" : "👁 顔が見つかりません") +
-      "  eye(" + eyePos.x.toFixed(2) + ", " + eyePos.y.toFixed(2) + ", " + eyePos.z.toFixed(2) + ")");
+    const cs = vrm ? vrm.scene.scale.x : 0;
+    const cp = vrm ? vrm.scene.position : { x: 0, y: 0, z: 0 };
+    setStatus(
+      "char pos(" + cp.x.toFixed(3) + ", " + cp.y.toFixed(3) + ", " + cp.z.toFixed(3) + ")" +
+      " scale=" + cs.toFixed(3) + " mul=" + charScaleMul.toFixed(2) +
+      " baseH=" + charBaseH.toFixed(2) + " rot=" + charRotY.toFixed(2) + "\n" +
+      "pillar " + (CFG.pillarW * 100).toFixed(1) + "x" + (CFG.pillarH * 100).toFixed(1) + "cm" +
+      " screen " + (CFG.screenW * 100).toFixed(1) + "x" + (CFG.screenH * 100).toFixed(1) + "cm" +
+      " lean=" + CFG.leanDeg + " model=" + (loadedModelName || "-") + "\n" +
+      (eyeFound ? "👁 " + eyeDist.toFixed(2) + "m" : "👁 顔が見つかりません") +
+      "  eye(" + eyePos.x.toFixed(2) + ", " + eyePos.y.toFixed(2) + ", " + eyePos.z.toFixed(2) + ")"
+    );
   }
 }
 

@@ -25,10 +25,10 @@ object UpdateChecker {
      * Drive上のAPKのタイムスタンプがこれ以前なら、そのAPKは現在のソースより
      * 古い（または同じ）ので「最新」と誤認しないための判定に使う。
      */
-    private const val SOURCE_EDIT_MS = 1796977722118L // 2026-12-11 17:28 JST
+    private const val SOURCE_EDIT_MS = 1796979179582L // 2026-12-11 17:52 JST
     private const val TARGET_NAME = "app-debug.apk"
 
-    private data class ApkInfo(val id: String, val modifiedText: String, val modifiedMs: Long)
+    private data class ApkInfo(val id: String, val modifiedText: String, val modifiedMs: Long, val version: String? = null)
 
     /** 現在のバージョン表示（例："3.34 (55)"）。 */
     fun currentVersion(ctx: Context): String = try {
@@ -37,6 +37,24 @@ object UpdateChecker {
         "${pi.versionName} (${pi.versionCode})"
     } catch (e: Exception) {
         "?"
+    }
+
+    private fun currentVersionName(ctx: Context): String = try {
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0"
+    } catch (e: Exception) {
+        "0"
+    }
+
+    /** バージョン文字列（"3.40"等）の数値比較。a が b より新しければ true。 */
+    private fun isNewerVersion(a: String, b: String): Boolean {
+        val pa = a.split(".").map { it.toIntOrNull() ?: 0 }
+        val pb = b.split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
     }
 
     sealed class ManualResult {
@@ -52,7 +70,16 @@ object UpdateChecker {
             LogStore.add("エラー", "更新確認に失敗しました：" + reason)
             return ManualResult.Failed(reason)
         }
-        // APKのタイムスタンプがソース編集日時＋10分以前なら古い（または同じ）
+        if (found.version != null) {
+            val cur = currentVersionName(ctx)
+            LogStore.add("読込", "更新確認：DriveのAPKバージョン=" + found.version + " / 現在=" + cur)
+            return if (isNewerVersion(found.version, cur)) {
+                ManualResult.Available(found.id, "v" + found.version)
+            } else {
+                ManualResult.UpToDate("v" + found.version)
+            }
+        }
+        // バージョン無しAPKはタイムスタンプで判定（ソース編集日時＋10分以前なら古い／同じ）
         val fmt = java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.JAPAN)
         LogStore.add(
             "読込",
@@ -83,9 +110,13 @@ object UpdateChecker {
         }
         val key = found.id + "|" + found.modifiedText
         if (Prefs.updatePrompted(ctx) == key) return // 同じファイルでは一度だけ促す
-        // APKのタイムスタンプがソース編集日時＋10分以前なら古い（または同じ）ので促さない
-        // （同じバージョンでもビルド＋アップロードでタイムスタンプは編集日時より新しくなるため）
-        if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS + 10 * 60 * 1000L) return
+        if (found.version != null) {
+            // バージョン付きAPKはバージョン番号で正確に判定する
+            if (!isNewerVersion(found.version, currentVersionName(ctx))) return
+        } else if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS + 10 * 60 * 1000L) {
+            // APKのタイムスタンプがソース編集日時＋10分以前なら古い（または同じ）ので促さない
+            return
+        }
         Prefs.setUpdatePrompted(ctx, key)
         LogStore.add("読込", "新しいAPK（app-debug.apk）を検出しました")
         AlertDialog.Builder(ctx)
@@ -127,11 +158,22 @@ object UpdateChecker {
                 entries++
                 val id = Regex("""^([A-Za-z0-9_-]+)""").find(chunk)?.groupValues?.get(1) ?: continue
                 val name = Regex("""flip-entry-title">([^<]+)<""").find(chunk)?.groupValues?.get(1)?.trim() ?: continue
-                if (name.endsWith(".apk")) apkNames.add(name)
-                if (name != TARGET_NAME) continue
+                if (!name.endsWith(".apk")) continue
+                apkNames.add(name)
                 val modText = Regex("""flip-entry-last-modified"><div>([^<]+)</div>""").find(chunk)?.groupValues?.get(1)?.trim() ?: ""
-                val info = ApkInfo(id, modText, parseModified(modText))
-                if (best == null || info.modifiedMs > best!!.modifiedMs) best = info
+                val ver = Regex("""^sync-alarm-(\d+\.\d+(?:\.\d+)?)\.apk$""").find(name)?.groupValues?.get(1)
+                if (ver == null && name != TARGET_NAME) continue
+                val info = ApkInfo(id, modText, parseModified(modText), ver)
+                val cur = best
+                best = when {
+                    cur == null -> info
+                    // バージョン付きを優先し、その中では新しいバージョンを選ぶ
+                    info.version != null && cur.version == null -> info
+                    info.version != null && cur.version != null ->
+                        if (isNewerVersion(info.version, cur.version)) info else cur
+                    info.version == null && cur.version != null -> cur
+                    else -> if (info.modifiedMs > cur.modifiedMs) info else cur
+                }
             }
             if (best == null) {
                 val host = conn.url.host

@@ -17,8 +17,8 @@ android {
         applicationId = "com.pluteus.syncalarm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 60
-        versionName = "3.39"
+        versionCode = 61
+        versionName = "3.40"
         // WebRTCライブラリのネイティブ部分は実機アーキテクチャのみに絞ってAPKを小さく保つ
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -53,6 +53,15 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { viewBinding = true }
+}
+
+// APKファイル名にバージョンを付ける（Drive上の更新判定を正確にするため）
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("sync-alarm-" + variant.versionName.get() + ".apk")
+        }
+    }
 }
 
 dependencies {
