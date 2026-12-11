@@ -577,7 +577,7 @@
 <script src="firebase-config.js"></script>
 <script type="module">
 const $ = (id)=>document.getElementById(id);
-const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log", lang:"syncAlarm.lang", secClosed:"syncAlarm.secClosed", theme:"syncAlarm.theme", resW:"syncAlarm.memoResW", mode:"syncAlarm.memoMode", gutW:"syncAlarm.memoGutW", holoFlip:"syncAlarm.holoFlip" };
+const LS = { cfg:"syncAlarm.fbConfig", devId:"syncAlarm.deviceId", devName:"syncAlarm.deviceName", fired:"syncAlarm.firedKeys", audio:"syncAlarm.audioEnabled", wake:"syncAlarm.wakeEnabled", track:"syncAlarm.trackName", ntp:"syncAlarm.timeServer", holoPos:"syncAlarm.holoPosition", holoModel:"syncAlarm.holoModel", holoAnchor:"syncAlarm.holoAnchor", timerLast:"syncAlarm.timerLast", bgmList:"syncAlarm.bgmList", localFiles:"syncAlarm.localFiles", memo:"syncAlarm.memoText", log:"syncAlarm.log", lang:"syncAlarm.lang", secClosed:"syncAlarm.secClosed", secFold: "syncAlarm.secFold", theme:"syncAlarm.theme", resW:"syncAlarm.memoResW", mode:"syncAlarm.memoMode", gutW:"syncAlarm.memoGutW", holoFlip:"syncAlarm.holoFlip" };
 let lastTimerH = 0, lastTimerM = 10; // タイマー追加時のデフォルト（前回設定した時間を全端末で共有）
 try{ const tl = JSON.parse(localStorage.getItem(LS.timerLast) || "null"); if(tl && Number.isFinite(tl.h) && Number.isFinite(tl.m)){ lastTimerH = tl.h; lastTimerM = tl.m; } }catch(_){}
 const DAYNAMES = ["日","月","火","水","木","金","土"];
@@ -585,6 +585,7 @@ const DAYNAMES_EN = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* ---------- 表示言語（この端末のみ。日本語が原文、ENは日本語→英語の対応表） ---------- */
 let lang = localStorage.getItem(LS.lang) === "en" ? "en" : "ja";
 const EN = {
+  "有効のみ": "Enabled only", "開始中のみ": "Running only", "有効なアラームはありません。": "No enabled alarms.", "開始中のタイマーはありません。": "No running timers.",
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
   "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
   "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "毎日":"Every day", "平日":"Weekdays", "一回のみ":"One-time",
@@ -1624,8 +1625,20 @@ function memoScheduleZoomWrite(){
     fsM.setDoc(r.memoDoc, { zoom: memoZoom, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true }).catch(()=>{});
   }, 400);
 }
+/* 共有メモ／共有キーボードの排他利用：それぞれ1台まで。後から開いた端末を優先し、元の端末は閉じる */
+let memoOpenAt = 0, kbdOpenAt = 0;
+function claimScreen(kind){
+  if(!fb || !user) return;
+  const { fsM } = fb; const r = refs();
+  const patch = kind === "memo"
+    ? { memoHolder: deviceId, memoHolderAt: nowSrv() }
+    : { kbdHolder: deviceId, kbdHolderAt: nowSrv() };
+  fsM.setDoc(r.memoDoc, patch, { merge: true }).catch(()=>{});
+}
 function openMemo(){
   memoCaretPos = Math.min(memoCaretPos, memoStr.length);
+  memoOpenAt = nowSrv();
+  claimScreen("memo");
   $("memoOverlay").classList.add("show");
   applyOverlayRot($("memoOverlay"), memoRot);
   const ta = $("memoText");
@@ -1853,6 +1866,8 @@ function kbdInsert(text){
 }
 function openKbd(){
   memoCaretPos = Math.min(memoCaretPos, memoStr.length);
+  kbdOpenAt = nowSrv();
+  claimScreen("kbd");
   $("kbdOverlay").classList.add("show");
   syncOsInput(true); // OSキーボードをすぐ開く
 }
@@ -2639,6 +2654,15 @@ async function onSignedIn(){
     if(!snap.exists()) return;
     const d = snap.data();
     if(!d) return;
+    // 排他利用：他の端末が後から開いたら、この端末の画面は閉じる
+    if($("memoOverlay").classList.contains("show") && d.memoHolder && d.memoHolder !== deviceId && (d.memoHolderAt || 0) > memoOpenAt){
+      ulog("メモ", "他の端末が共有メモを開いたため、この端末のメモ画面を閉じました");
+      closeMemo();
+    }
+    if($("kbdOverlay").classList.contains("show") && d.kbdHolder && d.kbdHolder !== deviceId && (d.kbdHolderAt || 0) > kbdOpenAt){
+      ulog("メモ", "他の端末が共有キーボードを開いたため、この端末のキーボード画面を閉じました");
+      closeKbd();
+    }
     const remoteCaret = (typeof d.caret === "number") ? d.caret : null;
     if(d.updatedBy === deviceId){ // 自分の書き込みのエコー
       if(remoteCaret !== null) memoLastSentCaret = remoteCaret;
@@ -2677,8 +2701,11 @@ async function onSignedIn(){
 function renderAlarms(){
   const el = $("alarmList");
   if(!alarms.length){ el.innerHTML = lang === "en" ? '<p class="sub">No alarms yet. Add one with "＋ Add alarm".</p>' : '<p class="sub">アラームはまだありません。「＋ アラームを追加」から追加してください。</p>'; return; }
+  const onlyEnabled = secFoldState().a === 1;
+  const list = onlyEnabled ? alarms.filter(a => a.enabled) : alarms;
+  if(!list.length){ el.innerHTML = '<p class="sub">' + tx("有効なアラームはありません。") + '</p>'; return; }
   el.innerHTML = "";
-  for(const a of alarms){
+  for(const a of list){
     const row = document.createElement("div"); row.className = "alarm";
     const finished = (!a.days || !a.days.length) && !a.enabled && !!a.finishedAt; // 鳴り終わった一回のみアラーム
     const dn = dayNames();
@@ -2727,9 +2754,12 @@ function renderTimers(){
   const el = $("timerList");
   if(!el) return;
   if(!timers.length){ el.innerHTML = '<p class="sub">' + tx("タイマーはありません。") + '</p>'; return; }
+  const onlyRunning = secFoldState().t === 1;
+  const list = onlyRunning ? timers.filter(t => t.endsAtMs || (t.pausedMs || 0) > 0) : timers;
+  if(!list.length){ el.innerHTML = '<p class="sub">' + tx("開始中のタイマーはありません。") + '</p>'; return; }
   el.innerHTML = "";
   const now = nowSrv();
-  for(const t of timers){
+  for(const t of list){
     const row = document.createElement("div"); row.className = "alarm";
     const tm = document.createElement("div"); tm.className = "time"; tm.id = "timerRemain-" + t.id;
     tm.style.fontSize = "24px";
@@ -3701,7 +3731,8 @@ function holoAttachGestures(el){
   const fy = ()=> (holoFlip ? -1 : 1); // 反転時は縦方向のドラッグ感覚を画面に合わせる
   const pointers = new Map();
   let lastDist = 0;
-  let lastCx = 0, lastCy = 0; // 2本指の重心（前回位置）
+  let lastCx = 0, lastCy = 0;
+  let lastAngle = null; // 2本指ツイスト（頭上表示でキャラ回転）用 // 2本指の重心（前回位置）
   let downAt = 0, downX = 0, downY = 0;
   let tapTimer = 0, lastTapAt = 0;
   // 頭上表示専用：頂点スワイプ＝画角変更、カメラインジスワイプ＝全カメラ一斉ドリー
@@ -3731,6 +3762,7 @@ function holoAttachGestures(el){
       const pts = [...pointers.values()];
       lastCx = (pts[0].x + pts[1].x) / 2; lastCy = (pts[0].y + pts[1].y) / 2;
       lastDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      lastAngle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
     }
     holoDragging = true;
     try{ el.setPointerCapture(e.pointerId); }catch(_){}
@@ -3773,7 +3805,17 @@ function holoAttachGestures(el){
       if(lastDist > 0 && d > 0){
         const pinch = d - lastDist;              // 指の間隔の変化（ピンチ）
         const cdx = cx - lastCx, cdy = cy - lastCy; // 重心の移動（スワイプ）
-        if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
+        // 2本指ツイスト：頭上表示ではキャラクターの回転に割り当てる
+        const ang = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+        let da = (lastAngle === null) ? 0 : ang - lastAngle;
+        while(da > Math.PI) da -= 2 * Math.PI;
+        while(da < -Math.PI) da += 2 * Math.PI;
+        lastAngle = ang;
+        const arc = Math.abs(da) * d / 2; // ツイストの接線方向の移動量（px換算）
+        if((holoPosition === "top") && arc >= Math.max(Math.abs(pinch), Math.abs(cdx), Math.abs(cdy))){
+          viewRotY -= da * (holoFlip ? -1 : 1);
+          viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+        } else if(Math.abs(pinch) >= Math.max(Math.abs(cdx), Math.abs(cdy))){
           // ピンチが主：側面表示はキャラの拡大縮小、頭上表示は頭上カメラ自体のズーム
           if(holoPosition === "top"){
             viewTopFov = Math.min(90, Math.max(15, viewTopFov * (lastDist / d))); // 頭上ピンチ＝頭上カメラの画角（広げる＝狭く＝ズームイン）
@@ -3812,7 +3854,7 @@ function holoAttachGestures(el){
       }
     }
     pointers.delete(e.pointerId);
-    if(pointers.size < 2){ lastDist = 0; }
+    if(pointers.size < 2){ lastDist = 0; lastAngle = null; }
     if(pointers.size === 0){ holoDragging = false; gMode = null; if(viewDirty) holoScheduleViewWrite(); }
   };
   el.addEventListener("pointerup", end);
@@ -3850,20 +3892,31 @@ function setTheme(next){
 $("themeDarkBtn").addEventListener("click", ()=>{ setTheme("dark"); });
 $("themeLightBtn").addEventListener("click", ()=>{ setTheme("light"); });
 renderTheme();
-/* ---------- メイン画面のセクション折りたたみ（見出しタップで表示/非表示） ---------- */
-function secClosedSet(){ try{ return new Set(JSON.parse(localStorage.getItem(LS.secClosed) || "[]")); }catch(_){ return new Set(); } }
+/* ---------- メイン画面のセクション折りたたみ3段階（全表示→有効/開始中のみ→全部折りたたむ） ---------- */
+function secFoldState(){
+  try{
+    const v = JSON.parse(localStorage.getItem(LS.secFold) || "null");
+    if(v && typeof v === "object") return { a: v.a | 0, t: v.t | 0 };
+  }catch(_){}
+  // 旧形式（閉じているセクションの集合）から移行
+  try{
+    const closed = new Set(JSON.parse(localStorage.getItem(LS.secClosed) || "[]"));
+    return { a: closed.has("a") ? 2 : 0, t: closed.has("t") ? 2 : 0 };
+  }catch(_){ return { a: 0, t: 0 }; }
+}
 function applySecVisibility(){
-  const closed = secClosedSet();
-  $("alarmList").style.display = closed.has("a") ? "none" : "";
-  $("timerList").style.display = closed.has("t") ? "none" : "";
-  $("alarmSecChev").textContent = closed.has("a") ? "▸" : "▾";
-  $("timerSecChev").textContent = closed.has("t") ? "▸" : "▾";
+  const st = secFoldState();
+  $("alarmList").style.display = st.a === 2 ? "none" : "";
+  $("timerList").style.display = st.t === 2 ? "none" : "";
+  $("alarmSecChev").textContent = st.a === 2 ? "▸" : st.a === 1 ? "▾ " + tx("有効のみ") : "▾";
+  $("timerSecChev").textContent = st.t === 2 ? "▸" : st.t === 1 ? "▾ " + tx("開始中のみ") : "▾";
 }
 function toggleSec(key){
-  const closed = secClosedSet();
-  if(closed.has(key)) closed.delete(key); else closed.add(key);
-  try{ localStorage.setItem(LS.secClosed, JSON.stringify([...closed])); }catch(_){}
+  const st = secFoldState();
+  st[key] = (st[key] + 1) % 3;
+  try{ localStorage.setItem(LS.secFold, JSON.stringify(st)); }catch(_){}
   applySecVisibility();
+  renderAlarms(); renderTimers();
 }
 $("alarmSecHead").addEventListener("click", ()=> toggleSec("a"));
 $("timerSecHead").addEventListener("click", ()=> toggleSec("t"));
