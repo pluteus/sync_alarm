@@ -59,7 +59,7 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("sync-alarm-" + variant.versionName.get() + ".apk")
+            output.outputFileName.set("sync-alarm-" + output.versionName.get() + ".apk")
         }
     }
 }
