@@ -133,15 +133,18 @@ object Prefs {
     }
 
     /** ポータル表示（試作）の柱寸法・立てかけ角度・左右反転。 */
-    fun portalPillarWCm(ctx: Context): Float = sp(ctx).getFloat("portalPillarWCm", 20f)
-    fun portalPillarHCm(ctx: Context): Float = sp(ctx).getFloat("portalPillarHCm", 40f)
-    fun portalLeanDeg(ctx: Context): Float = sp(ctx).getFloat("portalLeanDeg", 15f)
+    fun portalPillarWCm(ctx: Context): Float =
+        sp(ctx).getFloat("portalPillarWCm", 7f).let { if (it == 20f) 7f else it } // 旧既定値から移行
+    fun portalPillarHCm(ctx: Context): Float =
+        sp(ctx).getFloat("portalPillarHCm", 15.5f).let { if (it == 40f) 15.5f else it }
+    fun portalLeanDeg(ctx: Context): Float =
+        sp(ctx).getFloat("portalLeanDeg", 90f).let { if (it == 15f) 90f else it }
     fun portalFlipX(ctx: Context): Boolean = sp(ctx).getBoolean("portalFlipX", false)
     fun setPortal(ctx: Context, wCm: Float, hCm: Float, leanDeg: Float, flipX: Boolean) {
         sp(ctx).edit()
             .putFloat("portalPillarWCm", wCm.coerceIn(5f, 100f))
             .putFloat("portalPillarHCm", hCm.coerceIn(10f, 200f))
-            .putFloat("portalLeanDeg", leanDeg.coerceIn(0f, 60f))
+            .putFloat("portalLeanDeg", leanDeg.coerceIn(0f, 90f))
             .putBoolean("portalFlipX", flipX)
             .apply()
     }

@@ -121,13 +121,15 @@ object UpdateChecker {
             var best: ApkInfo? = null
             var entries = 0
             val apkNames = mutableListOf<String>()
-            for (chunk in html.split("flip-entry")) {
+            // エントリは id="entry-<ファイルID>" から始まる（"flip-entry" で割ると
+            // クラス名の途中でも割れてしまい、名前とIDが別チャンクになる）
+            for (chunk in html.split("id=\"entry-").drop(1)) {
                 entries++
-                val name = Regex("""([^<>"]{1,120}\.apk)""").find(chunk)?.groupValues?.get(1)?.trim() ?: continue
-                apkNames.add(name)
+                val id = Regex("""^([A-Za-z0-9_-]+)""").find(chunk)?.groupValues?.get(1) ?: continue
+                val name = Regex("""flip-entry-title">([^<]+)<""").find(chunk)?.groupValues?.get(1)?.trim() ?: continue
+                if (name.endsWith(".apk")) apkNames.add(name)
                 if (name != TARGET_NAME) continue
-                val id = Regex("""file/d/([A-Za-z0-9_-]{10,})""").find(chunk)?.groupValues?.get(1) ?: continue
-                val modText = Regex("""flip-entry-last-modified">\s*<div>([^<]+)</div>""").find(chunk)?.groupValues?.get(1)?.trim() ?: ""
+                val modText = Regex("""flip-entry-last-modified"><div>([^<]+)</div>""").find(chunk)?.groupValues?.get(1)?.trim() ?: ""
                 val info = ApkInfo(id, modText, parseModified(modText))
                 if (best == null || info.modifiedMs > best!!.modifiedMs) best = info
             }

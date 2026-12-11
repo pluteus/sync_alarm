@@ -44,6 +44,8 @@ class PortalActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pageReady = false
+    private var modelName = ""
+    private var motionName = ""
 
     private var cameraThread: HandlerThread? = null
     private var cameraHandler: Handler? = null
@@ -78,6 +80,7 @@ class PortalActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
                     sendInit()
+                    fetchHoloModelMotion()
                 }
             }
             loadUrl("file:///android_asset/portal.html")
@@ -155,12 +158,14 @@ class PortalActivity : AppCompatActivity() {
         screenH = screenH.coerceIn(0.08, 0.25)
         val json = String.format(
             Locale.US,
-            "{\"screenW\":%.4f,\"screenH\":%.4f,\"pillarW\":%.3f,\"pillarH\":%.3f,\"leanDeg\":%.1f,\"flipX\":%b,\"modelName\":\"\"}",
+            "{\"screenW\":%.4f,\"screenH\":%.4f,\"pillarW\":%.3f,\"pillarH\":%.3f,\"leanDeg\":%.1f,\"flipX\":%b,\"modelName\":\"%s\",\"motionName\":\"%s\"}",
             screenW, screenH,
             Prefs.portalPillarWCm(this) / 100.0,
             Prefs.portalPillarHCm(this) / 100.0,
             Prefs.portalLeanDeg(this).toDouble(),
-            Prefs.portalFlipX(this)
+            Prefs.portalFlipX(this),
+            modelName.replace("\"", ""),
+            motionName.replace("\"", "")
         )
         webView.evaluateJavascript("window.initPortal && window.initPortal('$json')", null)
         LogStore.add(
@@ -170,6 +175,23 @@ class PortalActivity : AppCompatActivity() {
                 Prefs.portalPillarWCm(this), Prefs.portalPillarHCm(this), Prefs.portalLeanDeg(this)
             )
         )
+    }
+
+    /** ホログラム表示で使っているモデルとモーションを流用する。 */
+    private fun fetchHoloModelMotion() {
+        val uid = Repo.uid() ?: return
+        Repo.settingsDoc(uid)?.get()?.addOnSuccessListener { snap ->
+            val m = snap.getString("holoModel") ?: ""
+            if (m.isNotEmpty() && !m.startsWith("local:")) modelName = m
+            if (pageReady) sendInit()
+        }
+        Repo.holoDoc(uid)?.get()?.addOnSuccessListener { snap ->
+            @Suppress("UNCHECKED_CAST")
+            val motion = snap.get("motion") as? Map<String, Any?>
+            val name = motion?.get("name") as? String ?: ""
+            if (name.isNotEmpty()) motionName = name
+            if (pageReady) sendInit()
+        }
     }
 
     // ---------- インカメラ＋顔検出 ----------

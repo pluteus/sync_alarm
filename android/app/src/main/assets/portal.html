@@ -32,7 +32,7 @@ const statusEl = document.getElementById("status");
 function setStatus(t){ statusEl.textContent = t || ""; }
 
 // 設定（ネイティブから initPortal で上書き。単位はm・度）
-let CFG = { screenW: 0.07, screenH: 0.155, pillarW: 0.20, pillarH: 0.40, leanDeg: 15, flipX: false, modelName: "" };
+let CFG = { screenW: 0.07, screenH: 0.155, pillarW: 0.07, pillarH: 0.155, leanDeg: 90, flipX: false, modelName: "", motionName: "" };
 let eyeTarget = null;   // {x,y,z} ワールド座標の目標位置
 let eyePos = null;      // 平滑化済みの目の位置
 let eyeFound = false;
@@ -57,10 +57,12 @@ window.setEye = (ex, ey, ez, found)=>{
 
 let THREE, renderer, scene, camera, mixer = null, vrm = null;
 let motions = [], motionIdx = 0, vrmaLoader = null, animM = null;
+let loadedModelName = "";
 let boxGroup = null;
 
 function screenGeom(){
-  const lean = CFG.leanDeg * Math.PI / 180;
+  // leanDeg は机面からの角度（90°＝垂直）。垂直からの倒れ角に直す
+  const lean = (90 - CFG.leanDeg) * Math.PI / 180;
   const R = new THREE.Vector3(1, 0, 0);
   const U = new THREE.Vector3(0, Math.cos(lean), -Math.sin(lean)); // 画面の上方向（後ろへ倒れる）
   const N = new THREE.Vector3(0, Math.sin(lean), Math.cos(lean));  // 画面の法線（視聴者側）
@@ -116,6 +118,7 @@ async function buildScene(){
   boxGroup.add(grid);
   scene.add(boxGroup);
   fitCharacter();
+  if(CFG.modelName && CFG.modelName !== loadedModelName) loadCharacter();
   const g = screenGeom();
   if(!eyePos) eyePos = g.center.clone().addScaledVector(g.N, 0.6).add(new THREE.Vector3(0, 0.08, 0));
   if(!eyeTarget) eyeTarget = eyePos.clone();
@@ -125,7 +128,7 @@ function fitCharacter(){
   if(!vrm) return;
   const bbox = new THREE.Box3().setFromObject(vrm.scene);
   const h = Math.max(0.01, bbox.max.y - bbox.min.y);
-  const s = (CFG.pillarH * 0.85) / h;
+  const s = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) / h; // 高さと幅の両方に収める
   vrm.scene.scale.setScalar(s);
   vrm.scene.position.set(0, -bbox.min.y * s, 0);
 }
@@ -146,11 +149,16 @@ async function loadCharacter(){
       model = list[0] || "AliciaSolid.vrm";
     }
     const gltf = await window._vrmLoader.loadAsync(BASE + "vrm/" + encodeURIComponent(model));
+    if(vrm) scene.remove(vrm.scene);
     vrm = gltf.userData.vrm;
+    loadedModelName = model;
     scene.add(vrm.scene);
     fitCharacter();
     motions = await fetchList("vrma.txt");
-    if(motions.length) await playMotion(0);
+    if(motions.length){
+      const mi = CFG.motionName ? motions.indexOf(CFG.motionName) : -1;
+      await playMotion(mi >= 0 ? mi : 0);
+    }
     setStatus("");
   }catch(e){
     setStatus("モデル読み込み失敗：" + (e && e.message ? e.message : e));
