@@ -287,6 +287,7 @@
       <button id="tabDevBtn" class="tab" data-i18n>接続中の端末</button>
       <button id="tabLangBtn" class="tab" data-i18n>UI設定</button>
       <button id="tabHoloBtn" class="tab" data-i18n>ホログラム</button>
+      <button id="tabUpdBtn" class="tab" data-i18n>更新</button>
     </div>
 
     <div id="tabStd">
@@ -385,6 +386,17 @@
     <p class="sub">端末内のVRMを指定すると、そのモデルが選ばれ、クラウドへアップロードされて他の端末へ送られます。</p>
     <p class="sub">右上の「🧍 キャラクター表示」ボタンを押すと、全端末いっせいにフルスクリーン表示が始まります（手前＝正面／奥＝背面／右側＝右側面／左側＝左側面）。表示中のスワイプ（回転）・ピンチ（拡大縮小）は全端末で同期します。タップで次のモーションへ、ダブルタップでカメラ位置・方向・ズームを初期化、正面の端末での2本指スワイプで4つのカメラを一斉に移動できます。配置に「頭上」を選ぶと真上から見下ろす表示になり、キャラクターと四方向カメラ（色付きの扇形＝向きと画角）の位置関係を確認しながら、スワイプで4つのカメラを水平に一斉移動できます。頭上表示では、カメラの印を上下にスワイプすると五方向のカメラが原点に向かって一斉に接近・離散し、ピンチすると頭上カメラ自体がズームします。側面カメラの画角とキャラクターのサイズは、表示画面下部のスライダーで別々に変更できます。頭上カメラの画角は、頭上表示でのピンチで変更できます。表示中の ✕ で全端末いっせいに終了します。</p>
     </div><!-- /tabHolo -->
+
+    <div id="tabUpd" class="hidden">
+    <h3 data-i18n>更新</h3>
+    <p class="sub"><span data-i18n>現在のバージョン</span>：<b id="appVersionLabel"></b></p>
+    <div class="row">
+      <button id="updCheckBtn" data-i18n>更新を確認</button>
+      <button id="updReloadBtn" class="hidden" data-i18n>再読み込みして更新</button>
+    </div>
+    <p class="sub" id="updStatus"></p>
+    <p class="sub">Android版の更新は、Androidアプリの設定「更新」タブからGoogle Drive経由で確認・インストールできます。</p>
+    </div><!-- /tabUpd -->
   </div>
 </div>
 
@@ -454,7 +466,6 @@
   <div class="ovl-head">
     <div>
       <div class="ttl">📋 ログ</div>
-      <div class="sub">転送・読み込み・エラー（この端末の記録、最新200件）</div>
     </div>
     <button id="logClearBtn">クリア</button>
     <button class="ovl-close" id="logCloseBtn" aria-label="ログを閉じる">✕</button>
@@ -467,7 +478,6 @@
   <div class="ovl-head">
     <div>
       <div class="ttl" data-i18n>💾 ストレージ</div>
-      <div class="sub">この端末にダウンロード済みのファイル（削除と再アップロード）</div>
     </div>
     <div class="headbtns">
       <button class="iconbtn" id="storageBgmBtn">🎵 BGM再生</button>
@@ -523,6 +533,7 @@
     <button class="iconbtn" id="memoRedoBtn" title="リドゥ">↪</button>
     <button class="iconbtn" id="memoModeBtn" title="表示形式の切り替え（小数／切捨／繰上／四捨五入）">小数</button>
     <div class="sub" id="memoSyncState"></div>
+    <button class="iconbtn" id="memoClearBtn" title="全消去" aria-label="全消去">🗑</button>
     <button class="ovl-close" id="memoCloseBtn" aria-label="メモを閉じる">✕</button>
   </div>
   <div id="memoBody">
@@ -543,7 +554,8 @@
       <button class="iconbtn" id="kbdCutBtn" title="現在の行を切り取り">✂</button>
       <button class="iconbtn" id="kbdPasteBtn" title="貼り付け">📋</button>
     </div>
-    <button class="ovl-close" id="kbdCloseBtn" aria-label="キーボードを閉じる">✕</button>
+    <div style="display:flex;gap:6px;align-items:center"><button class="iconbtn" id="kbdClearBtn" title="全消去" aria-label="全消去">🗑</button>
+    <button class="ovl-close" id="kbdCloseBtn" aria-label="キーボードを閉じる">✕</button></div>
   </div>
   <div style="display:flex;gap:8px;align-items:stretch;margin:10px 12px 0">
     <input id="kbdOsInput" type="text" autocomplete="off" autocapitalize="off" style="flex:1;margin:0">
@@ -585,6 +597,7 @@ const DAYNAMES_EN = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* ---------- 表示言語（この端末のみ。日本語が原文、ENは日本語→英語の対応表） ---------- */
 let lang = localStorage.getItem(LS.lang) === "en" ? "en" : "ja";
 const EN = {
+  "更新": "Update", "現在のバージョン": "Current version", "更新を確認": "Check for updates", "再読み込みして更新": "Reload to update", "確認中…": "Checking…", "最新バージョンです。": "You are up to date.", "新しいバージョンがあります。再読み込みすると更新されます。": "A new version is available. Reload to update.", "この環境では更新確認できません。": "Update check is not available here.", "確認に失敗しました（オフライン？）。": "Check failed (offline?).",
   "有効のみ": "Enabled only", "開始中のみ": "Running only", "有効なアラームはありません。": "No enabled alarms.", "開始中のタイマーはありません。": "No running timers.",
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
   "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
@@ -1635,10 +1648,52 @@ function claimScreen(kind){
     : { kbdHolder: deviceId, kbdHolderAt: nowSrv() };
   fsM.setDoc(r.memoDoc, patch, { merge: true }).catch(()=>{});
 }
+function applyOnlineState(){
+  const off = !navigator.onLine;
+  for(const id of ["memoBtn", "kbdBtn"]){
+    const b = $(id);
+    b.disabled = off;
+    b.style.opacity = off ? "0.35" : "";
+    b.style.filter = off ? "grayscale(1)" : "";
+  }
+}
+window.addEventListener("online", applyOnlineState);
+window.addEventListener("offline", applyOnlineState);
+/* 引き継ぎ時：サーバーの最新内容とキャレット位置を取り込む（未送信の自分の編集がある場合はそちらを優先） */
+async function fetchMemoOnOpen(){
+  if(!fb || !user) return;
+  if(memoWriteTimer || memoCaretTimer || memoDirty) return;
+  try{
+    const { fsM } = fb; const r = refs();
+    const snap = await fsM.getDoc(r.memoDoc);
+    if(!snap.exists()) return;
+    const d = snap.data() || {};
+    if(memoWriteTimer || memoCaretTimer || memoDirty) return;
+    if(typeof d.zoom === "number" && isFinite(d.zoom)){
+      const nz = Math.min(4, Math.max(0.6, d.zoom));
+      if(nz !== memoZoom){ memoZoom = nz; memoApplyZoom(); }
+    }
+    if(typeof d.rot === "number" && isFinite(d.rot)){
+      const nr = ((Math.round(d.rot) % 360) + 360) % 360;
+      if(nr !== memoRot) memoSetRot(nr, false);
+    }
+    if(typeof d.text === "string" && d.text !== memoStr){
+      memoApplyRemote(d.text, typeof d.caret === "number" ? d.caret : null);
+      syncOsInput(false);
+    } else if(typeof d.caret === "number" && d.caret !== memoCaretPos){
+      memoCaretPos = Math.max(0, Math.min(d.caret, memoStr.length));
+      memoLastSentCaret = memoCaretPos;
+      memoRenderViews();
+      syncOsInput(false);
+    }
+  }catch(_){}
+}
 function openMemo(){
+  if(!navigator.onLine) return; // オフラインでは開けない
   memoCaretPos = Math.min(memoCaretPos, memoStr.length);
   memoOpenAt = nowSrv();
   claimScreen("memo");
+  fetchMemoOnOpen();
   $("memoOverlay").classList.add("show");
   applyOverlayRot($("memoOverlay"), memoRot);
   const ta = $("memoText");
@@ -1648,11 +1703,21 @@ function openMemo(){
   memoSetSyncState(memoDirty ? "同期待ち…" : "同期済み");
   memoRenderCalc();
 }
+function memoFlushOnClose(){
+  if(memoWriteTimer || memoCaretTimer || memoDirty || memoCaretPos !== memoLastSentCaret){
+    if(memoWriteTimer) clearTimeout(memoWriteTimer);
+    if(memoCaretTimer){ clearTimeout(memoCaretTimer); memoCaretTimer = 0; }
+    memoFlushWrite();
+  }
+}
 function closeMemo(){
   $("memoOverlay").classList.remove("show");
-  if(memoWriteTimer){ clearTimeout(memoWriteTimer); memoFlushWrite(); }
+  memoFlushOnClose();
 }
 $("memoBtn").addEventListener("click", openMemo);
+applyOnlineState();
+$("memoClearBtn").addEventListener("click", ()=>{ memoSetLocal("", 0); });
+$("kbdClearBtn").addEventListener("click", ()=>{ memoSetLocal("", 0); syncOsInput(true); });
 $("memoCloseBtn").addEventListener("click", closeMemo);
 $("memoText").addEventListener("input", (e)=>{
   memoSetLocal(e.target.value, e.target.selectionStart || 0);
@@ -1865,15 +1930,17 @@ function kbdInsert(text){
   memoSetLocal(memoStr.slice(0, memoCaretPos) + text + memoStr.slice(memoCaretPos), memoCaretPos + text.length);
 }
 function openKbd(){
+  if(!navigator.onLine) return; // オフラインでは開けない
   memoCaretPos = Math.min(memoCaretPos, memoStr.length);
   kbdOpenAt = nowSrv();
   claimScreen("kbd");
+  fetchMemoOnOpen();
   $("kbdOverlay").classList.add("show");
   syncOsInput(true); // OSキーボードをすぐ開く
 }
 function closeKbd(){
   $("kbdOverlay").classList.remove("show");
-  if(memoWriteTimer){ clearTimeout(memoWriteTimer); memoFlushWrite(); }
+  memoFlushOnClose();
 }
 $("kbdBtn").addEventListener("click", openKbd);
 $("kbdCloseBtn").addEventListener("click", closeKbd);
@@ -3864,7 +3931,7 @@ window.addEventListener("resize", ()=>{ if(holoShowing) holoApplyCamera(); });
 
 /* ---------- ホログラムUIのイベント ---------- */
 /* ---------- 設定のタブ切り替え ---------- */
-const SETTING_TABS = [["tabStdBtn","tabStd"],["tabPermBtn","tabPerm"],["tabDevBtn","tabDev"],["tabLangBtn","tabLang"],["tabHoloBtn","tabHolo"]];
+const SETTING_TABS = [["tabStdBtn","tabStd"],["tabPermBtn","tabPerm"],["tabDevBtn","tabDev"],["tabLangBtn","tabLang"],["tabHoloBtn","tabHolo"],["tabUpdBtn","tabUpd"]];
 for(const [btnId, panelId] of SETTING_TABS){
   $(btnId).addEventListener("click", ()=>{
     for(const [b, p] of SETTING_TABS){
@@ -3984,7 +4051,25 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
+const APP_VERSION = "v57";
+$("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
+$("updCheckBtn").addEventListener("click", async ()=>{
+  const st = $("updStatus");
+  st.textContent = tx("確認中…");
+  try{
+    const reg = await navigator.serviceWorker.getRegistration();
+    if(!reg){ st.textContent = tx("この環境では更新確認できません。"); return; }
+    await reg.update();
+    if(reg.waiting || reg.installing){
+      st.textContent = tx("新しいバージョンがあります。再読み込みすると更新されます。");
+      $("updReloadBtn").classList.remove("hidden");
+    } else {
+      st.textContent = tx("最新バージョンです。");
+    }
+  }catch(_){ st.textContent = tx("確認に失敗しました（オフライン？）。"); }
+});
+$("updReloadBtn").addEventListener("click", ()=> location.reload());
 if($("ntpSel")) $("ntpSel").value = timeServer;
 fillTimerSelects();
 loadBgmList();
