@@ -4051,7 +4051,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v57";
+const APP_VERSION = "v58";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
@@ -4067,7 +4067,7 @@ $("updCheckBtn").addEventListener("click", async ()=>{
     } else {
       st.textContent = tx("最新バージョンです。");
     }
-  }catch(_){ st.textContent = tx("確認に失敗しました（オフライン？）。"); }
+  }catch(e){ st.textContent = tx("確認に失敗しました（オフライン？）。") + " " + (e && e.message ? e.message : e); ulog("エラー", "更新確認に失敗しました：" + (e && e.message ? e.message : e)); }
 });
 $("updReloadBtn").addEventListener("click", ()=> location.reload());
 if($("ntpSel")) $("ntpSel").value = timeServer;
