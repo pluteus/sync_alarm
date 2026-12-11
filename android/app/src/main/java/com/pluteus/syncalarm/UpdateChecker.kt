@@ -25,7 +25,7 @@ object UpdateChecker {
      * Drive上のAPKのタイムスタンプがこれ以前なら、そのAPKは現在のソースより
      * 古い（または同じ）ので「最新」と誤認しないための判定に使う。
      */
-    private const val SOURCE_EDIT_MS = 1796973821537L // 2026-12-11 16:23 JST
+    private const val SOURCE_EDIT_MS = 1796977722118L // 2026-12-11 17:28 JST
     private const val TARGET_NAME = "app-debug.apk"
 
     private data class ApkInfo(val id: String, val modifiedText: String, val modifiedMs: Long)
@@ -52,12 +52,15 @@ object UpdateChecker {
             LogStore.add("エラー", "更新確認に失敗しました：" + reason)
             return ManualResult.Failed(reason)
         }
-        // APKのタイムスタンプがソース編集日時以前なら古い（または同じ）
-        if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS) {
-            LogStore.add(
-                "読込",
-                "更新確認：DriveのAPK（" + found.modifiedText + "）はソース編集日時以前のため最新ではありません"
-            )
+        // APKのタイムスタンプがソース編集日時＋10分以前なら古い（または同じ）
+        val fmt = java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.JAPAN)
+        LogStore.add(
+            "読込",
+            "更新確認：DriveのAPK更新日時=" + found.modifiedText +
+                "（解釈: " + (if (found.modifiedMs > 0) fmt.format(java.util.Date(found.modifiedMs)) else "不明") +
+                "）/ ソース編集日時=" + fmt.format(java.util.Date(SOURCE_EDIT_MS))
+        )
+        if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS + 10 * 60 * 1000L) {
             return ManualResult.UpToDate(found.modifiedText)
         }
         return ManualResult.Available(found.id, found.modifiedText)
@@ -80,8 +83,9 @@ object UpdateChecker {
         }
         val key = found.id + "|" + found.modifiedText
         if (Prefs.updatePrompted(ctx) == key) return // 同じファイルでは一度だけ促す
-        // APKのタイムスタンプがソース編集日時以前なら古い（または同じ）ので促さない
-        if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS) return
+        // APKのタイムスタンプがソース編集日時＋10分以前なら古い（または同じ）ので促さない
+        // （同じバージョンでもビルド＋アップロードでタイムスタンプは編集日時より新しくなるため）
+        if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS + 10 * 60 * 1000L) return
         Prefs.setUpdatePrompted(ctx, key)
         LogStore.add("読込", "新しいAPK（app-debug.apk）を検出しました")
         AlertDialog.Builder(ctx)
@@ -157,6 +161,10 @@ object UpdateChecker {
                 cal.set(Calendar.MINUTE, timeM.groupValues[2].toInt())
                 cal.set(Calendar.SECOND, 0)
                 cal.set(Calendar.MILLISECOND, 0)
+                // 時刻のみの表記は「今日」とは限らない。未来になるなら前日のこと
+                if (cal.timeInMillis > System.currentTimeMillis() + 5 * 60 * 1000L) {
+                    cal.add(Calendar.DAY_OF_YEAR, -1)
+                }
                 return cal.timeInMillis
             }
             if (t.equals("Yesterday", true)) {

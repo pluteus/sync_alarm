@@ -48,7 +48,7 @@ window.initPortal = (json)=>{
 let eyeLastFoundAt = 0;
 window.setEye = (ex, ey, ez, found)=>{
   eyeFound = !!found && isFinite(ex) && isFinite(ey) && isFinite(ez);
-  if(!eyeFound) return;
+  if(!eyeFound || !THREE) return;
   eyeLastFoundAt = Date.now();
   eyeDist = ez;
   const g = screenGeom();
@@ -211,6 +211,7 @@ function attachGestures(el){
   const pointers = new Map();
   let downAt = 0, downX = 0, downY = 0, moved = 0;
   let lastDist = 0, lastCx = 0;
+  let tapTimer = 0, lastTapAt = 0;
   el.addEventListener("pointerdown", (e)=>{
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try{ el.setPointerCapture(e.pointerId); }catch(_){}
@@ -251,7 +252,19 @@ function attachGestures(el){
     if(pointers.size === 1 && pointers.has(e.pointerId) &&
        Date.now() - downAt < 300 && moved < 12 &&
        Math.hypot(e.clientX - downX, e.clientY - downY) < 12){
-      nextMotion(); // タップ：次のモーション
+      const now = Date.now();
+      if(now - lastTapAt < 350){
+        // ダブルタップ：キャラクターが画面内に収まるようサイズ・位置・向きをリセット
+        lastTapAt = 0;
+        if(tapTimer){ clearTimeout(tapTimer); tapTimer = 0; }
+        charScaleMul = 1; charOffX = 0; charRotY = 0;
+        fitCharacter();
+        try{ window.AndroidPortal && window.AndroidPortal.log("読込", "ポータル：ダブルタップでキャラ位置をリセット"); }catch(_){}
+      } else {
+        lastTapAt = now;
+        if(tapTimer) clearTimeout(tapTimer);
+        tapTimer = setTimeout(()=>{ tapTimer = 0; nextMotion(); }, 330); // タップ：次のモーション
+      }
     }
     pointers.delete(e.pointerId);
     if(pointers.size < 2) lastDist = 0;
@@ -317,6 +330,11 @@ function applyOffAxis(w, h){
   camera.matrixWorldNeedsUpdate = true;
   camera.updateMatrixWorld(true);
 }
+
+// initPortal が届かなくても既定値で描画を始め、ネイティブへ準備完了を通知する（真っ暗防止）
+buildScene();
+try{ window.AndroidPortal && window.AndroidPortal.ready(); }catch(_){}
 </script>
 </body>
 </html>
+

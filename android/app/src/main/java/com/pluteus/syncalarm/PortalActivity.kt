@@ -79,12 +79,23 @@ class PortalActivity : AppCompatActivity() {
             addJavascriptInterface(object {
                 @android.webkit.JavascriptInterface
                 fun log(cat: String, msg: String) { LogStore.add(cat, msg) }
+
+                @android.webkit.JavascriptInterface
+                fun ready() {
+                    pageReady = true
+                    runOnUiThread { sendInit() }
+                }
             }, "AndroidPortal")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    pageReady = true
+                    // モジュールスクリプトの実行完了前に呼ばれることがあるため、
+                    // ページ側の ready() 通知と合わせて数回再送する
                     sendInit()
                     fetchHoloModelMotion()
+                    val h = android.os.Handler(android.os.Looper.getMainLooper())
+                    for (delay in listOf(600L, 1600L, 3200L)) {
+                        h.postDelayed({ if (!isFinishing) sendInit() }, delay)
+                    }
                 }
             }
             loadUrl("file:///android_asset/portal.html")
