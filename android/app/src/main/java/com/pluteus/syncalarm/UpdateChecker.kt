@@ -19,6 +19,13 @@ import java.util.Locale
  */
 object UpdateChecker {
     private const val FOLDER_ID = "1ihZUiC7i5BtqyaiV8rhmOG2p1UqeRw5w"
+
+    /**
+     * このソースの編集日時（epoch ms）。リリースのたびに更新する。
+     * Drive上のAPKのタイムスタンプがこれ以前なら、そのAPKは現在のソースより
+     * 古い（または同じ）ので「最新」と誤認しないための判定に使う。
+     */
+    private const val SOURCE_EDIT_MS = 1796973821537L // 2026-12-11 16:23 JST
     private const val TARGET_NAME = "app-debug.apk"
 
     private data class ApkInfo(val id: String, val modifiedText: String, val modifiedMs: Long)
@@ -45,16 +52,13 @@ object UpdateChecker {
             LogStore.add("エラー", "更新確認に失敗しました：" + reason)
             return ManualResult.Failed(reason)
         }
-        if (found.modifiedMs > 0) {
-            val installedAt = try {
-                @Suppress("DEPRECATION")
-                ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
-            } catch (e: Exception) {
-                0L
-            }
-            if (installedAt > 0 && found.modifiedMs <= installedAt) {
-                return ManualResult.UpToDate(found.modifiedText)
-            }
+        // APKのタイムスタンプがソース編集日時以前なら古い（または同じ）
+        if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS) {
+            LogStore.add(
+                "読込",
+                "更新確認：DriveのAPK（" + found.modifiedText + "）はソース編集日時以前のため最新ではありません"
+            )
+            return ManualResult.UpToDate(found.modifiedText)
         }
         return ManualResult.Available(found.id, found.modifiedText)
     }
@@ -76,16 +80,8 @@ object UpdateChecker {
         }
         val key = found.id + "|" + found.modifiedText
         if (Prefs.updatePrompted(ctx) == key) return // 同じファイルでは一度だけ促す
-        // 更新日時が解釈でき、インストール済みAPKより古いファイルは促さない
-        if (found.modifiedMs > 0) {
-            val installedAt = try {
-                @Suppress("DEPRECATION")
-                ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
-            } catch (e: Exception) {
-                0L
-            }
-            if (installedAt > 0 && found.modifiedMs <= installedAt) return
-        }
+        // APKのタイムスタンプがソース編集日時以前なら古い（または同じ）ので促さない
+        if (found.modifiedMs > 0 && found.modifiedMs <= SOURCE_EDIT_MS) return
         Prefs.setUpdatePrompted(ctx, key)
         LogStore.add("読込", "新しいAPK（app-debug.apk）を検出しました")
         AlertDialog.Builder(ctx)

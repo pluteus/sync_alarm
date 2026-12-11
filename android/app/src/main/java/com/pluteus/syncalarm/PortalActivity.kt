@@ -76,6 +76,10 @@ class PortalActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            addJavascriptInterface(object {
+                @android.webkit.JavascriptInterface
+                fun log(cat: String, msg: String) { LogStore.add(cat, msg) }
+            }, "AndroidPortal")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     pageReady = true
@@ -350,7 +354,7 @@ class PortalActivity : AppCompatActivity() {
         }
         // 瞳孔間距離 63mm を基準に距離を推定
         val ez = focalPxX * 0.063 / eyeDistPx
-        if (ez < 0.12 || ez > 3.0) {
+        if (ez.isNaN() || ez < 0.12 || ez > 3.0) {
             sendEye(0.0, 0.0, 0.0, false)
             return
         }

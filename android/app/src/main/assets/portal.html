@@ -29,6 +29,9 @@
 //   ex: 画像右方向（m） / ey: 画像下方向（m） / ez: カメラからの距離（m）
 const BASE = "https://pluteus.github.io/man_in_the_mirror/";
 const statusEl = document.getElementById("status");
+window.addEventListener("error", (e)=>{
+  try{ window.AndroidPortal && window.AndroidPortal.log("エラー", "ポータルJS: " + (e.message || e.type)); }catch(_){}
+});
 function setStatus(t){ statusEl.textContent = t || ""; }
 
 // 設定（ネイティブから initPortal で上書き。単位はm・度）
@@ -42,9 +45,11 @@ window.initPortal = (json)=>{
   try{ Object.assign(CFG, JSON.parse(json)); }catch(_){}
   buildScene();
 };
+let eyeLastFoundAt = 0;
 window.setEye = (ex, ey, ez, found)=>{
-  eyeFound = !!found;
-  if(!found) return;
+  eyeFound = !!found && isFinite(ex) && isFinite(ey) && isFinite(ez);
+  if(!eyeFound) return;
+  eyeLastFoundAt = Date.now();
   eyeDist = ez;
   const g = screenGeom();
   // カメラは画面上端中央にあるものとして、カメラ座標系→ワールド座標系へ変換
@@ -58,6 +63,9 @@ window.setEye = (ex, ey, ez, found)=>{
 let THREE, renderer, scene, camera, mixer = null, vrm = null;
 let motions = [], motionIdx = 0, vrmaLoader = null, animM = null;
 let loadedModelName = "";
+let charScaleMul = 1;   // ピンチでリサイズ
+let charOffX = 0;       // 2本指スワイプで水平移動（m）
+let charRotY = 0;       // 1本指スワイプでその場回転
 let boxGroup = null;
 
 function screenGeom(){
@@ -73,7 +81,16 @@ function screenGeom(){
   return { R, U, N, bottom, center, camPos };
 }
 
+let building = false, rebuildPending = false;
 async function buildScene(){
+  if(building){ rebuildPending = true; return; }
+  building = true;
+  try{ await buildSceneInner(); } finally {
+    building = false;
+    if(rebuildPending){ rebuildPending = false; buildScene(); }
+  }
+}
+async function buildSceneInner(){
   if(!THREE){
     THREE = await import("three");
     const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
@@ -93,7 +110,7 @@ async function buildScene(){
     window._vrmLoader.register((parser)=> new vrmM.VRMLoaderPlugin(parser));
     vrmaLoader = new GLTFLoader();
     vrmaLoader.register((parser)=> new animM.VRMAnimationLoaderPlugin(parser));
-    renderer.domElement.addEventListener("pointerdown", ()=> nextMotion());
+    attachGestures(renderer.domElement);
     requestAnimationFrame(tick);
     loadCharacter();
   }
@@ -124,13 +141,20 @@ async function buildScene(){
   if(!eyeTarget) eyeTarget = eyePos.clone();
 }
 
+let charBaseH = 0, charBaseMinY = 0;
 function fitCharacter(){
   if(!vrm) return;
-  const bbox = new THREE.Box3().setFromObject(vrm.scene);
-  const h = Math.max(0.01, bbox.max.y - bbox.min.y);
-  const s = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) / h; // 高さと幅の両方に収める
+  if(!charBaseH){
+    const bbox = new THREE.Box3().setFromObject(vrm.scene);
+    charBaseH = Math.max(0.01, bbox.max.y - bbox.min.y);
+    charBaseMinY = bbox.min.y;
+  }
+  const h = charBaseH;
+  const bbox = { min: { y: charBaseMinY } };
+  const s = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) / h * charScaleMul; // 高さと幅の両方に収める
   vrm.scene.scale.setScalar(s);
-  vrm.scene.position.set(0, -bbox.min.y * s, 0);
+  vrm.scene.position.set(charOffX, -bbox.min.y * s, 0);
+  vrm.scene.rotation.y = charRotY;
 }
 
 async function fetchList(name){
@@ -151,6 +175,7 @@ async function loadCharacter(){
     const gltf = await window._vrmLoader.loadAsync(BASE + "vrm/" + encodeURIComponent(model));
     if(vrm) scene.remove(vrm.scene);
     vrm = gltf.userData.vrm;
+    charBaseH = 0; charBaseMinY = 0;
     loadedModelName = model;
     scene.add(vrm.scene);
     fitCharacter();
@@ -182,6 +207,59 @@ async function playMotion(i){
 }
 function nextMotion(){ playMotion(motionIdx + 1); }
 
+function attachGestures(el){
+  const pointers = new Map();
+  let downAt = 0, downX = 0, downY = 0, moved = 0;
+  let lastDist = 0, lastCx = 0;
+  el.addEventListener("pointerdown", (e)=>{
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try{ el.setPointerCapture(e.pointerId); }catch(_){}
+    if(pointers.size === 1){ downAt = Date.now(); downX = e.clientX; downY = e.clientY; moved = 0; }
+    if(pointers.size === 2){
+      const q = [...pointers.values()];
+      lastDist = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
+      lastCx = (q[0].x + q[1].x) / 2;
+    }
+  });
+  el.addEventListener("pointermove", (e)=>{
+    if(!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    moved += Math.abs(e.clientX - prev.x) + Math.abs(e.clientY - prev.y);
+    if(pointers.size === 1){
+      // 1本指スワイプ：その場で回転
+      charRotY += (e.clientX - prev.x) * 0.01;
+      if(vrm) vrm.scene.rotation.y = charRotY;
+    } else if(pointers.size === 2){
+      const q = [...pointers.values()];
+      const d = Math.hypot(q[0].x - q[1].x, q[0].y - q[1].y);
+      const cx = (q[0].x + q[1].x) / 2;
+      const pinch = d - lastDist, cdx = cx - lastCx;
+      if(Math.abs(pinch) >= Math.abs(cdx)){
+        // ピンチ：キャラクターをリサイズ
+        if(lastDist > 0) charScaleMul = Math.min(5, Math.max(0.1, charScaleMul * d / lastDist));
+      } else {
+        // 2本指スワイプ：水平移動
+        charOffX = Math.min(CFG.pillarW, Math.max(-CFG.pillarW,
+          charOffX + cdx * (CFG.screenW / Math.max(1, window.innerWidth))));
+      }
+      fitCharacter();
+      lastDist = d; lastCx = cx;
+    }
+  });
+  const end = (e)=>{
+    if(pointers.size === 1 && pointers.has(e.pointerId) &&
+       Date.now() - downAt < 300 && moved < 12 &&
+       Math.hypot(e.clientX - downX, e.clientY - downY) < 12){
+      nextMotion(); // タップ：次のモーション
+    }
+    pointers.delete(e.pointerId);
+    if(pointers.size < 2) lastDist = 0;
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+
 let lastT = performance.now();
 function tick(){
   requestAnimationFrame(tick);
@@ -193,6 +271,16 @@ function tick(){
   renderer.setSize(w, h, false);
   if(mixer) mixer.update(dt);
   if(vrm) vrm.update(dt);
+  // 顔を2秒以上見失ったら既定視点へ戻す（真っ暗防止）
+  if(eyeTarget && Date.now() - eyeLastFoundAt > 2000){
+    const g = screenGeom();
+    eyeTarget = g.center.clone().addScaledVector(g.N, 0.6).add(new THREE.Vector3(0, 0.08, 0));
+  }
+  if(eyePos && (!isFinite(eyePos.x) || !isFinite(eyePos.y) || !isFinite(eyePos.z))){
+    const g = screenGeom();
+    eyePos = g.center.clone().addScaledVector(g.N, 0.6).add(new THREE.Vector3(0, 0.08, 0));
+    eyeTarget = eyePos.clone();
+  }
   // 目の位置を平滑化して追従
   if(eyeTarget && eyePos){
     const k = 1 - Math.exp(-dt * 14);
