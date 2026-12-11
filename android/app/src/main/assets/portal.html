@@ -388,7 +388,7 @@ function applyOffAxis(w, h){
   if(!eyePos) return;
   const g = screenGeom();
   const E = eyePos;
-  const d = g.center.clone().sub(E).dot(g.N); // 目から画面平面までの垂直距離
+  const d = E.clone().sub(g.center).dot(g.N); // 目から画面平面までの垂直距離（目が手前で正）
   if(d <= 0.02 * UNIT) return;
   const va = g.center.clone().addScaledVector(g.R, -CFG.screenW / 2 * UNIT).addScaledVector(g.U, -CFG.screenH / 2 * UNIT).sub(E);
   const vb = g.center.clone().addScaledVector(g.R,  CFG.screenW / 2 * UNIT).addScaledVector(g.U, -CFG.screenH / 2 * UNIT).sub(E);
