@@ -74,6 +74,7 @@ let charOffZ = 0;       // 2本指上下スワイプで奥・手前移動（m）
 let charOffY = 0;       // 1本指上下スワイプで上下移動（m）
 let charRotY = 0;       // 1本指スワイプでその場回転
 let boxGroup = null;
+let charPivot = null; // ホログラム表示と同じく親グループでスケールする
 
 function screenGeom(){
   // leanDeg は机面からの角度（90°＝垂直）。垂直からの倒れ角に直す
@@ -160,9 +161,11 @@ function fitCharacter(){
   const h = charBaseH;
   const bbox = { min: { y: charBaseMinY } };
   const s = Math.min(CFG.pillarH * 0.85, CFG.pillarW * 2.0) * UNIT / h * charScaleMul; // 高さと幅の両方に収める
-  vrm.scene.scale.setScalar(s);
-  vrm.scene.position.set(charOffX, -bbox.min.y * s + charOffY, charOffZ);
-  vrm.scene.rotation.y = charRotY;
+  if(charPivot){
+    charPivot.scale.setScalar(s);
+    charPivot.position.set(charOffX, -bbox.min.y * s + charOffY, charOffZ);
+    charPivot.rotation.y = charRotY;
+  }
 }
 
 async function fetchList(name){
@@ -184,12 +187,14 @@ async function loadCharacter(){
     }
     const gltf = await window._vrmLoader.loadAsync(BASE + "vrm/" + encodeURIComponent(model));
     if(gen !== loadGen) return; // 後から始まった読み込みに譲る（等倍コピーを残さない）
-    if(vrm) scene.remove(vrm.scene);
+    if(charPivot) scene.remove(charPivot);
     mixer = null;
     vrm = gltf.userData.vrm;
     charBaseH = 0; charBaseW = 0; charBaseMinY = 0;
     loadedModelName = model;
-    scene.add(vrm.scene);
+    charPivot = new THREE.Group();
+    charPivot.add(vrm.scene);
+    scene.add(charPivot);
     fitCharacter();
     motions = await fetchList("vrma.txt");
     if(gen !== loadGen) return;
@@ -246,7 +251,7 @@ function attachGestures(el){
     if(pointers.size === 1){
       // 1本指左右スワイプ：その場で回転／上下スワイプ：上下移動
       charRotY += (e.clientX - prev.x) * 0.01;
-      if(vrm) vrm.scene.rotation.y = charRotY;
+      if(charPivot) charPivot.rotation.y = charRotY;
       charOffY = Math.min(CFG.pillarH * UNIT / 2, Math.max(-CFG.pillarH * UNIT / 2,
         charOffY - (e.clientY - prev.y) * (CFG.screenH * UNIT / Math.max(1, window.innerHeight))));
       fitCharacter();
@@ -330,6 +335,7 @@ function attachGestures(el){
 }
 
 let lastT = performance.now();
+let tickCount = 0, charWorldH = 0;
 function tick(){
   requestAnimationFrame(tick);
   const now = performance.now();
@@ -358,12 +364,17 @@ function tick(){
   applyOffAxis(w, h);
   renderer.render(scene, camera);
   if(eyePos){
-    const cs = vrm ? vrm.scene.scale.x : 0;
-    const cp = vrm ? vrm.scene.position : { x: 0, y: 0, z: 0 };
+    const cs = charPivot ? charPivot.scale.x : 0;
+    const cp = charPivot ? charPivot.position : { x: 0, y: 0, z: 0 };
+    if(vrm && (tickCount++ % 30 === 0)){
+      const bb = new THREE.Box3().setFromObject(vrm.scene);
+      charWorldH = bb.max.y - bb.min.y;
+    }
     setStatus(
       "char pos(" + (cp.x / UNIT).toFixed(3) + ", " + (cp.y / UNIT).toFixed(3) + ", " + (cp.z / UNIT).toFixed(3) + ")" +
       " scale=" + cs.toFixed(3) + " mul=" + charScaleMul.toFixed(2) +
-      " baseH=" + charBaseH.toFixed(2) + " baseW=" + charBaseW.toFixed(2) + " rot=" + charRotY.toFixed(2) + "\n" +
+      " baseH=" + charBaseH.toFixed(2) + " baseW=" + charBaseW.toFixed(2) + " rot=" + charRotY.toFixed(2) +
+      " worldH=" + (charWorldH / UNIT * 100).toFixed(1) + "cm\n" +
       "pillar " + (CFG.pillarW * 100).toFixed(1) + "x" + (CFG.pillarH * 100).toFixed(1) + "cm" +
       " screen " + (CFG.screenW * 100).toFixed(1) + "x" + (CFG.screenH * 100).toFixed(1) + "cm" +
       " lean=" + CFG.leanDeg + " model=" + (loadedModelName || "-") + "\n" +
