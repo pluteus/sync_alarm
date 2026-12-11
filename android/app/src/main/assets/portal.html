@@ -48,6 +48,21 @@ window.initPortal = (json)=>{
   fitCharacter();
 };
 let eyeLastFoundAt = 0;
+let remoteEyes = {};   // 他端末の瞳位置（四角柱中心座標系・m）
+let selfEye = null;    // 自端末の瞳位置（四角柱中心座標系・m）
+let lastPublishAt = 0;
+function azimuth(){
+  // 端末が四角柱のどの方向にあるか（正面=+Z, 右側=+X, 背面=-Z, 左側=-X）
+  switch(CFG.position){
+    case "right": return Math.PI / 2;
+    case "back": return Math.PI;
+    case "left": return -Math.PI / 2;
+    default: return 0;
+  }
+}
+window.setRemoteEyes = (json)=>{
+  try{ remoteEyes = JSON.parse(json) || {}; }catch(_){}
+};
 window.setEye = (ex, ey, ez, found)=>{
   eyeFound = !!found && isFinite(ex) && isFinite(ey) && isFinite(ez);
   if(!eyeFound || !THREE) return;
@@ -64,6 +79,17 @@ window.setEye = (ex, ey, ez, found)=>{
   eyeTarget.x = Math.min(0.3 * UNIT, Math.max(-0.3 * UNIT, eyeTarget.x));
   eyeTarget.y = Math.min(0.6 * UNIT, Math.max(0.02 * UNIT, eyeTarget.y));
   eyeTarget.z = Math.min(1.1 * UNIT, Math.max(0.15 * UNIT, eyeTarget.z));
+  // 四角柱中心座標系へ変換して他端末と共有する（5回/秒まで）
+  const lx = eyeTarget.x / UNIT, ly = eyeTarget.y / UNIT, lz = eyeTarget.z / UNIT;
+  const a = azimuth(), ca = Math.cos(a), sa = Math.sin(a);
+  selfEye = { x: lx * ca + lz * sa, y: ly, z: -lx * sa + lz * ca, at: Date.now() };
+  if(Date.now() - lastPublishAt > 200){
+    lastPublishAt = Date.now();
+    try{
+      window.AndroidPortal && window.AndroidPortal.publishEye(
+        selfEye.x, selfEye.y, selfEye.z, selfEye.at);
+    }catch(_){}
+  }
 };
 
 let THREE, renderer, scene, camera, mixer = null, vrm = null;
@@ -78,10 +104,10 @@ function baseRotY(){
   // ホログラム設定の配置（正面/背面/右側/左側/頭上）を初期向きに反映する
   // 頭上はポータル窓では正面として扱う
   switch(CFG.position){
-    case "back": return Math.PI;
-    case "right": return -Math.PI / 2;
-    case "left": return Math.PI / 2;
-    default: return 0;
+    case "back": return 0;
+    case "right": return Math.PI / 2;
+    case "left": return -Math.PI / 2;
+    default: return Math.PI; // 正面（頭上も正面扱い）
   }
 }
 let boxGroup = null;
@@ -137,18 +163,6 @@ async function buildSceneInner(){
   if(boxGroup){ scene.remove(boxGroup); }
   boxGroup = new THREE.Group();
   const W = CFG.pillarW * UNIT, Hh = CFG.pillarH * UNIT;
-  const box = new THREE.Mesh(
-    new THREE.BoxGeometry(W, Hh, W),
-    new THREE.MeshStandardMaterial({ color: 0x2a3350, roughness: 0.95, side: THREE.BackSide })
-  );
-  box.position.y = Hh / 2;
-  boxGroup.add(box);
-  const edges = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(W, Hh, W)),
-    new THREE.LineBasicMaterial({ color: 0x7fa8e0 })
-  );
-  edges.position.y = Hh / 2;
-  boxGroup.add(edges);
   const grid = new THREE.GridHelper(W, 4, 0x4a6aa8, 0x33456e);
   grid.position.y = 0.001;
   boxGroup.add(grid);
@@ -346,7 +360,7 @@ function attachGestures(el){
 }
 
 let lastT = performance.now();
-let tickCount = 0, charWorldH = 0;
+let tickCount = 0, charWorldH = 0, eyeCount = 0;
 function tick(){
   requestAnimationFrame(tick);
   const now = performance.now();
@@ -357,6 +371,27 @@ function tick(){
   renderer.setSize(w, h, false);
   if(mixer) mixer.update(dt);
   if(vrm) vrm.update(dt);
+  // 四方向の端末の瞳推定を合成する（新鮮なものだけ平均）
+  {
+    const nowMs = Date.now();
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    const addEye = (e)=>{
+      if(e && nowMs - e.at < 2500 && isFinite(e.x) && isFinite(e.y) && isFinite(e.z)){
+        sx += e.x; sy += e.y; sz += e.z; n++;
+      }
+    };
+    addEye(selfEye);
+    for(const k in remoteEyes){ if(k !== CFG.deviceId) addEye(remoteEyes[k]); }
+    eyeCount = n;
+    if(n > 0 && THREE){
+      const px = sx / n, py = sy / n, pz = sz / n;
+      const a = azimuth(), ca = Math.cos(a), sa = Math.sin(a);
+      const lx = px * ca - pz * sa, lz = px * sa + pz * ca;
+      if(!eyeTarget) eyeTarget = new THREE.Vector3();
+      eyeTarget.set(lx * UNIT, py * UNIT, lz * UNIT);
+      eyeLastFoundAt = nowMs;
+    }
+  }
   // 顔を2秒以上見失ったら既定視点へ戻す（真っ暗防止）
   if(eyeTarget && Date.now() - eyeLastFoundAt > 2000){
     const g = screenGeom();
@@ -388,7 +423,7 @@ function tick(){
       " worldH=" + (charWorldH / UNIT * 100).toFixed(1) + "cm\n" +
       "pillar " + (CFG.pillarW * 100).toFixed(1) + "x" + (CFG.pillarH * 100).toFixed(1) + "cm" +
       " screen " + (CFG.screenW * 100).toFixed(1) + "x" + (CFG.screenH * 100).toFixed(1) + "cm" +
-      " lean=" + CFG.leanDeg + " pos=" + CFG.position + " model=" + (loadedModelName || "-") + "\n" +
+      " lean=" + CFG.leanDeg + " pos=" + CFG.position + " eyes=" + eyeCount + " model=" + (loadedModelName || "-") + "\n" +
       (eyeFound ? "👁 " + eyeDist.toFixed(2) + "m" : "👁 顔が見つかりません") +
       "  eye(" + (eyePos.x / UNIT).toFixed(2) + ", " + (eyePos.y / UNIT).toFixed(2) + ", " + (eyePos.z / UNIT).toFixed(2) + ")"
     );

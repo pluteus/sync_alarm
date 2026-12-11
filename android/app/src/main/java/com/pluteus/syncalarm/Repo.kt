@@ -35,6 +35,9 @@ object Repo {
     fun holoDoc(uid: String): DocumentReference? =
         db()?.collection("users")?.document(uid)?.collection("state")?.document("holo")
 
+    fun portalEyesDoc(uid: String): DocumentReference? =
+        db()?.collection("users")?.document(uid)?.collection("state")?.document("portalEyes")
+
     /** 設定からホログラム用モデル名と頭足配置を読む（無ければ null）。 */
     suspend fun fetchHoloSettings(uid: String): Triple<String?, String?, Boolean> {
         val d = settingsDoc(uid)?.get()?.await() ?: return Triple(null, null, false)

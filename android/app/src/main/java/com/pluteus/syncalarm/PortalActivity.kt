@@ -45,6 +45,7 @@ class PortalActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var pageReady = false
     private var modelName = ""
+    private var eyesReg: com.google.firebase.firestore.ListenerRegistration? = null
     private var motionName = ""
 
     private var cameraThread: HandlerThread? = null
@@ -81,6 +82,17 @@ class PortalActivity : AppCompatActivity() {
                 fun log(cat: String, msg: String) { LogStore.add(cat, msg) }
 
                 @android.webkit.JavascriptInterface
+                fun publishEye(x: Double, y: Double, z: Double, at: Double) {
+                    // 四角柱中心座標系の瞳位置を他端末と共有する
+                    val uid = Repo.uid() ?: return
+                    val dev = Prefs.deviceId(this@PortalActivity)
+                    Repo.portalEyesDoc(uid)?.set(
+                        mapOf("eyes" to mapOf(dev to mapOf("x" to x, "y" to y, "z" to z, "at" to at.toLong()))),
+                        com.google.firebase.firestore.SetOptions.merge()
+                    )
+                }
+
+                @android.webkit.JavascriptInterface
                 fun ready() {
                     pageReady = true
                     runOnUiThread { sendInit() }
@@ -92,6 +104,7 @@ class PortalActivity : AppCompatActivity() {
                     // ページ側の ready() 通知と合わせて数回再送する
                     sendInit()
                     fetchHoloModelMotion()
+                    watchRemoteEyes()
                     val h = android.os.Handler(android.os.Looper.getMainLooper())
                     for (delay in listOf(600L, 1600L, 3200L)) {
                         h.postDelayed({ if (!isFinishing) sendInit() }, delay)
@@ -142,6 +155,12 @@ class PortalActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        eyesReg?.remove()
+        eyesReg = null
+        super.onDestroy()
+    }
+
     override fun onPause() {
         stopCamera()
         super.onPause()
@@ -173,7 +192,7 @@ class PortalActivity : AppCompatActivity() {
         screenH = screenH.coerceIn(0.08, 0.25)
         val json = String.format(
             Locale.US,
-            "{\"screenW\":%.4f,\"screenH\":%.4f,\"pillarW\":%.3f,\"pillarH\":%.3f,\"leanDeg\":%.1f,\"flipX\":%b,\"modelName\":\"%s\",\"motionName\":\"%s\",\"position\":\"%s\"}",
+            "{\"screenW\":%.4f,\"screenH\":%.4f,\"pillarW\":%.3f,\"pillarH\":%.3f,\"leanDeg\":%.1f,\"flipX\":%b,\"modelName\":\"%s\",\"motionName\":\"%s\",\"position\":\"%s\",\"deviceId\":\"%s\"}",
             screenW, screenH,
             Prefs.portalPillarWCm(this) / 100.0,
             Prefs.portalPillarHCm(this) / 100.0,
@@ -181,7 +200,8 @@ class PortalActivity : AppCompatActivity() {
             Prefs.portalFlipX(this),
             modelName.replace("\"", ""),
             motionName.replace("\"", ""),
-            Prefs.holoPosition(this)
+            Prefs.holoPosition(this),
+            Prefs.deviceId(this)
         )
         webView.evaluateJavascript("window.initPortal && window.initPortal('$json')", null)
         LogStore.add(
@@ -194,6 +214,34 @@ class PortalActivity : AppCompatActivity() {
     }
 
     /** ホログラム表示で使っているモデルとモーションを流用する。 */
+    /** 他端末の瞳位置（四角柱中心座標系）を受け取ってページへ渡す */
+    private fun watchRemoteEyes() {
+        if (eyesReg != null) return
+        val uid = Repo.uid() ?: return
+        eyesReg = Repo.portalEyesDoc(uid)?.addSnapshotListener { snap, _ ->
+            val eyes = snap?.get("eyes") as? Map<*, *> ?: return@addSnapshotListener
+            val sb = StringBuilder("{")
+            var first = true
+            for ((k, v) in eyes) {
+                val m = v as? Map<*, *> ?: continue
+                val x = (m["x"] as? Number)?.toDouble() ?: continue
+                val y = (m["y"] as? Number)?.toDouble() ?: continue
+                val z = (m["z"] as? Number)?.toDouble() ?: continue
+                val at = (m["at"] as? Number)?.toLong() ?: continue
+                if (!first) sb.append(",")
+                first = false
+                sb.append("\"").append(k.toString().replace("\"", "")).append("\":{\"x\":")
+                    .append(x).append(",\"y\":").append(y).append(",\"z\":").append(z)
+                    .append(",\"at\":").append(at).append("}")
+            }
+            sb.append("}")
+            runOnUiThread {
+                webView.evaluateJavascript(
+                    "window.setRemoteEyes && window.setRemoteEyes('" + sb.toString() + "')", null)
+            }
+        }
+    }
+
     private fun fetchHoloModelMotion() {
         val uid = Repo.uid() ?: return
         Repo.settingsDoc(uid)?.get()?.addOnSuccessListener { snap ->
