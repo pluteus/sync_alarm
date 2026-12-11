@@ -56,11 +56,11 @@ android {
 }
 
 // APKファイル名にバージョンを付ける（Drive上の更新判定を正確にするため）
-androidComponents {
-    onVariants { variant ->
-        variant.outputs.forEach { output ->
-            output.outputFileName.set("sync-alarm-" + output.versionName.get() + ".apk")
-        }
+android.applicationVariants.all {
+    val variant = this
+    outputs.all {
+        (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+            "sync-alarm-" + variant.versionName + ".apk"
     }
 }
 
