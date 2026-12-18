@@ -18,13 +18,66 @@ object HoloCache {
     fun dir(ctx: Context, kind: String): File =
         File(File(ctx.filesDir, "holo-cache"), kind).apply { mkdirs() }
 
-    /** 対象URLか（.vrm / .vrma の実ファイルだけを扱う）。 */
+    /** 対象URLか（.vrm / .vrma の実ファイルと一覧テキストを扱う）。 */
     fun kindOf(url: String): String? {
         val clean = url.substringBefore("?")
         return when {
             clean.startsWith(BASE + "vrm/") && clean.endsWith(".vrm") -> "vrm"
             clean.startsWith(BASE + "vrma/") && clean.endsWith(".vrma") -> "vrma"
+            clean == BASE + "vrm.txt" || clean == BASE + "vrma.txt" || clean == BASE + "bgm.txt" -> "list"
             else -> null
+        }
+    }
+
+    /** CDNのJSライブラリURL → APK同梱アセットのパス（オフライン表示用）。 */
+    fun libAssetOf(url: String): String? {
+        val clean = url.substringBefore("?")
+        return when {
+            clean.endsWith("/three@0.180.0/build/three.module.js") -> "lib/three.module.js"
+            clean.endsWith("/three@0.180.0/examples/jsm/loaders/GLTFLoader.js") -> "lib/loaders/GLTFLoader.js"
+            clean.endsWith("/three@0.180.0/examples/jsm/utils/BufferGeometryUtils.js") -> "lib/utils/BufferGeometryUtils.js"
+            clean.contains("/@pixiv/three-vrm@") && clean.endsWith("/lib/three-vrm.module.min.js") ->
+                "lib/three-vrm.module.min.js"
+            clean.contains("/@pixiv/three-vrm-animation@") && clean.endsWith("/lib/three-vrm-animation.module.js") ->
+                "lib/three-vrm-animation.module.js"
+            else -> null
+        }
+    }
+
+    /**
+     * WebViewのリクエスト割り込み共通処理。
+     * JSライブラリはAPK同梱分を返し、モデル・モーションは端末内キャッシュ、
+     * 一覧テキストはネットワーク優先（失敗時はキャッシュ）で返す。
+     */
+    fun intercept(ctx: Context, url: String): android.webkit.WebResourceResponse? {
+        libAssetOf(url)?.let { asset ->
+            return try {
+                val res = android.webkit.WebResourceResponse(
+                    "text/javascript", "utf-8", ctx.assets.open(asset))
+                res.responseHeaders = mapOf("Access-Control-Allow-Origin" to "*")
+                res
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val kind = kindOf(url) ?: return null
+        return try {
+            var f = fileFor(ctx, kind, url)
+            if (kind == "list") {
+                // 一覧は新しいものを優先し、取れなければキャッシュを使う
+                val fresh = download(ctx, kind, url)
+                if (fresh != null) f = fresh
+                if (!f.exists() || f.length() <= 0) return null
+            } else if (!f.exists() || f.length() <= 0) {
+                f = download(ctx, kind, url) ?: return null
+            }
+            val mime = if (kind == "list") "text/plain" else "application/octet-stream"
+            val res = android.webkit.WebResourceResponse(
+                mime, if (kind == "list") "utf-8" else null, java.io.FileInputStream(f))
+            res.responseHeaders = mapOf("Access-Control-Allow-Origin" to "*")
+            res
+        } catch (e: Exception) {
+            null // 失敗したら通常のネットワーク読み込みに任せる
         }
     }
 

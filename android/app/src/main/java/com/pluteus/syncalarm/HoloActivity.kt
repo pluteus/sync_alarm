@@ -64,25 +64,14 @@ class HoloActivity : AppCompatActivity() {
         wv.settings.allowFileAccess = true // android_asset のページ自体を読むため
         wv.settings.mediaPlaybackRequiresUserGesture = false
         wv.addJavascriptInterface(Bridge(), "AndroidHolo")
-        // モデル・モーションのファイルは端末内キャッシュ（HoloCache）経由で読む
+        // JSライブラリはAPK同梱分、モデル・モーションは端末内キャッシュ経由で読む（オフライン表示）
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView?,
                 request: WebResourceRequest?
             ): WebResourceResponse? {
                 val url = request?.url?.toString() ?: return null
-                val kind = HoloCache.kindOf(url) ?: return null
-                return try {
-                    var f = HoloCache.fileFor(this@HoloActivity, kind, url)
-                    if (!f.exists() || f.length() <= 0) {
-                        f = HoloCache.download(this@HoloActivity, kind, url) ?: return null
-                    }
-                    val res = WebResourceResponse("application/octet-stream", null, FileInputStream(f))
-                    res.responseHeaders = mapOf("Access-Control-Allow-Origin" to "*")
-                    res
-                } catch (e: Exception) {
-                    null // 失敗したら通常のネットワーク読み込みに任せる
-                }
+                return HoloCache.intercept(this@HoloActivity, url)
             }
         }
         wv.loadUrl("file:///android_asset/holo.html")

@@ -99,6 +99,15 @@ class PortalActivity : AppCompatActivity() {
                 }
             }, "AndroidPortal")
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest?
+                ): android.webkit.WebResourceResponse? {
+                    // JSライブラリはAPK同梱分、モデル・モーションは端末内キャッシュ（オフライン表示）
+                    val url = request?.url?.toString() ?: return null
+                    return HoloCache.intercept(this@PortalActivity, url)
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     // モジュールスクリプトの実行完了前に呼ばれることがあるため、
                     // ページ側の ready() 通知と合わせて数回再送する
