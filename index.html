@@ -600,7 +600,7 @@ const EN = {
   "更新": "Update", "現在のバージョン": "Current version", "更新を確認": "Check for updates", "再読み込みして更新": "Reload to update", "確認中…": "Checking…", "最新バージョンです。": "You are up to date.", "新しいバージョンがあります。再読み込みすると更新されます。": "A new version is available. Reload to update.", "この環境では更新確認できません。": "Update check is not available here.", "確認に失敗しました（オフライン？）。": "Check failed (offline?).",
   "有効のみ": "Enabled only", "開始中のみ": "Running only", "有効なアラームはありません。": "No enabled alarms.", "開始中のタイマーはありません。": "No running timers.",
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
-  "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
+  "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "テスト振動（15秒・全端末）":"Test vibration (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
   "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "毎日":"Every day", "平日":"Weekdays", "一回のみ":"One-time",
   "小数":"Decimal", "切捨":"Floor", "繰上":"Ceil", "四捨五入":"Round", "アンドゥ":"Undo", "リドゥ":"Redo",
   "（終了）":" (done)", "（ラベルなし）":"(no label)", "このアラームを削除しますか？":"Delete this alarm?", "このタイマーを削除しますか？":"Delete this timer?",
@@ -633,6 +633,7 @@ function applyLanguage(){
   $("langJaBtn").classList.toggle("primary", lang === "ja");
   $("langEnBtn").classList.toggle("primary", lang === "en");
   renderAlarms(); renderTimers(); renderDevices(); renderStorage();
+  renderToggles(); // テスト鳴動／テスト振動の表記を音設定に合わせる
 }
 
 let fb = null;          // {app, auth, db, fns...}
@@ -1715,6 +1716,12 @@ function closeMemo(){
   memoFlushOnClose();
 }
 $("memoBtn").addEventListener("click", openMemo);
+// 端末の持ち方による画面回転があったら、ツイスト回転は0にリセットする（重複でレイアウトが崩れるため）
+try{
+  window.matchMedia("(orientation: portrait)").addEventListener("change", ()=>{
+    if($("memoOverlay").classList.contains("show") && memoRot !== 0) memoSetRot(0, true);
+  });
+}catch(_){}
 applyOnlineState();
 $("memoClearBtn").addEventListener("click", ()=>{ memoSetLocal("", 0); });
 $("kbdClearBtn").addEventListener("click", ()=>{ memoSetLocal("", 0); syncOsInput(true); });
@@ -2648,6 +2655,8 @@ async function onSignedIn(){
       audioEnabled = v;
       localStorage.setItem(LS.audio, v? "1":"0");
       renderToggles();
+      // 音楽鳴動中にいずれかの端末で音OFFにされたら鳴動を停止する
+      if(!v && ringing) doStop(false).catch(()=>{});
     }
     const t = data.trackName;
     if(typeof t === "string" && t !== trackName){
@@ -2995,6 +3004,7 @@ $("saveDeviceNameBtn").addEventListener("click", async ()=>{
   await fsM.setDoc(fsM.doc(db,"users",user.uid,"devices",deviceId), { name: deviceName||"（名前なし）", lastSeen: fsM.serverTimestamp() }, { merge:true });
 });
 function renderToggles(){
+  $("testBtn").textContent = tx(audioEnabled? "テスト鳴動（15秒・全端末）" : "テスト振動（15秒・全端末）");
   $("audioBtn").textContent = lang === "en" ? (audioEnabled? "🔊 Sound: ON (synced)" : "🔇 Sound: OFF (synced)") : (audioEnabled? "🔊 音：ON（同期）" : "🔇 音：OFF（同期）");
   $("wakeBtn").textContent = lang === "en" ? (wakeEnabled? "Keep screen ON: ON" : "Keep screen ON: OFF") : (wakeEnabled? "画面ON維持：ON" : "画面ON維持：OFF");
 }
@@ -3008,6 +3018,8 @@ async function acquireWakeLock(){
 }
 $("audioBtn").addEventListener("click", ()=>{
   audioEnabled = !audioEnabled;
+  // 音楽鳴動中に音OFFにしたら鳴動を停止する（全端末）
+  if(!audioEnabled && ringing) doStop(false).catch(()=>{});
   localStorage.setItem(LS.audio, audioEnabled? "1":"0");
   if(audioEnabled && ensureAudio()){ beep(880,0.12,0); beep(1174,0.18,0.16); }
   renderToggles();
@@ -4051,7 +4063,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v59";
+const APP_VERSION = "v60";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
