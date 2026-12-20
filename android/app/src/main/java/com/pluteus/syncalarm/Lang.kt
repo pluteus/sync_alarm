@@ -26,6 +26,7 @@ object Lang {
         "＋ アラームを追加" to "＋ Add alarm",
         "＋ タイマーを追加" to "＋ Add timer",
         "テスト鳴動（15秒・全端末）" to "Test ring (15s · all devices)",
+        "テスト振動（15秒・全端末）" to "Test vibration (15s · all devices)",
         "次のアラームはありません" to "No upcoming alarm",
         "編集" to "Edit",
         "削除" to "Delete",

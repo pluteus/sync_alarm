@@ -363,6 +363,7 @@ class MainActivity : AppCompatActivity() {
             if (v != null && v != Prefs.soundEnabled(this)) {
                 Prefs.setSoundEnabled(this, v)
                 settingsSoundRefresh?.invoke()
+                applyLanguage() // テスト鳴動／テスト振動の表記を合わせる
             }
             val t = snap.getString("trackName")
             if (t != null && t != Prefs.trackName(this)) {
@@ -906,7 +907,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 表示言語をメイン画面の文言へ反映する（設定の言語タブから呼ばれる）。 */
     fun applyLanguage() {
-        binding.testBtn.text = Lang.s(this, "テスト鳴動（15秒・全端末）")
+        binding.testBtn.text = Lang.s(this, if (Prefs.soundEnabled(this)) "テスト鳴動（15秒・全端末）" else "テスト振動（15秒・全端末）")
         binding.addBtn.text = Lang.s(this, "＋ アラームを追加")
         binding.addTimerBtn.text = Lang.s(this, "＋ タイマーを追加")
         applySecVisibility()
@@ -1187,10 +1188,28 @@ class MainActivity : AppCompatActivity() {
             val next = !Prefs.soundEnabled(this)
             Prefs.setSoundEnabled(this, next)
             refreshSound()
+            applyLanguage() // テスト鳴動／テスト振動の表記を合わせる
             // 全端末へ同期する
             val u = Repo.uid()
             if (u != null) {
-                lifecycleScope.launch { Repo.writeSoundEnabled(u, next, Prefs.deviceName(this@MainActivity)) }
+                lifecycleScope.launch {
+                    Repo.writeSoundEnabled(u, next, Prefs.deviceName(this@MainActivity))
+                    // 音楽鳴動中に音OFFにしたら鳴動を停止する（全端末）
+                    if (!next) {
+                        try {
+                            val snap = Repo.stateDoc(u)?.get()?.await()
+                            val ringing = snap?.getBoolean("ringing") == true
+                            val test = snap?.get("test") as? Map<*, *>
+                            val testUntil = (test?.get("until") as? Number)?.toLong() ?: 0L
+                            if (ringing || testUntil > TimeSync.now(this@MainActivity)) {
+                                Repo.writeStop(
+                                    u, Prefs.deviceName(this@MainActivity),
+                                    snap?.getString("alarmId")
+                                )
+                            }
+                        } catch (e: Exception) { /* 停止に失敗しても音OFF自体は成立させる */ }
+                    }
+                }
             }
         }
         fun refreshTrack() {

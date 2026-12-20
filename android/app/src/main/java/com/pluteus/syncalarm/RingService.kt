@@ -56,6 +56,7 @@ class RingService : Service() {
     private var focusRequest: AudioFocusRequest? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var stateReg: ListenerRegistration? = null
+    private var settingsReg: ListenerRegistration? = null
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -328,6 +329,13 @@ class RingService : Service() {
      */
     private fun watchState() {
         val uid = Repo.uid() ?: return
+        // 音楽鳴動中にいずれかの端末で音OFFにされたら鳴動を停止する
+        settingsReg?.remove()
+        settingsReg = Repo.settingsDoc(uid)?.addSnapshotListener { snap, _ ->
+            if (snap != null && snap.exists() && snap.getBoolean("soundEnabled") == false) {
+                stopRinging()
+            }
+        }
         val doc = Repo.stateDoc(uid) ?: return
         stateReg?.remove()
         stateReg = doc.addSnapshotListener { snap, _ ->
@@ -363,6 +371,7 @@ class RingService : Service() {
     override fun onDestroy() {
         isRinging = false
         stateReg?.remove()
+        settingsReg?.remove()
         stopSound()
         stopVibration()
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (e: Exception) { }

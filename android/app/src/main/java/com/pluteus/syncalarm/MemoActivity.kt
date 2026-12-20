@@ -26,6 +26,7 @@ class MemoActivity : AppCompatActivity() {
 
     companion object {
         private var rotStep = 0 // ツイスト回転の段階（再生成をまたいで保持）
+        private var lastOrientation = 0 // 前回の端末向き（回転検知用）
     }
     private lateinit var binding: ActivityMemoBinding
     private var applyingRemote = false
@@ -37,6 +38,13 @@ class MemoActivity : AppCompatActivity() {
         binding = ActivityMemoBinding.inflate(layoutInflater)
         setContentView(binding.root)
         MemoStore.start(this)
+        // 端末の持ち方による画面回転があったら、ツイスト回転は0にリセットする
+        // （重複するとレイアウト崩れの原因になるため）
+        val orientation = resources.configuration.orientation
+        if (lastOrientation != 0 && orientation != lastOrientation && MemoStore.rot != 0) {
+            MemoStore.setRot(this, 0)
+        }
+        lastOrientation = orientation
         myOpenAt = TimeSync.now(this)
         MemoStore.claimScreen(this, "memo")
         MemoStore.refreshFromServer(this) // 引き継ぎ：最新内容とキャレットを取り込む
