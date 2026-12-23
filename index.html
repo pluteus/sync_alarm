@@ -1624,7 +1624,12 @@ let memoFontPx = 18;
 function memoApplyZoom(){
   memoFontPx = Math.max(10, Math.min(64, Math.round(18 * memoZoom)));
   const ta = $("memoText");
-  if(ta) ta.style.fontSize = memoFontPx + "px";
+  if(ta){
+    ta.style.fontSize = memoFontPx + "px";
+    ta.style.lineHeight = Math.round(memoFontPx * 1.7) + "px";
+  }
+  // 行番号・計算結果の文字サイズと行間も一緒にリサイズする
+  memoRenderCalc();
 }
 let memoZoomTimer = null;
 function memoScheduleZoomWrite(){
@@ -4095,7 +4100,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v62";
+const APP_VERSION = "v63";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
