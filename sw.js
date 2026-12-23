@@ -1,7 +1,7 @@
 // 同期アラーム Service Worker
 // アプリ本体（シェル）とVRM表示ライブラリ・モデル等をキャッシュし、オフラインでも表示できるようにする。
 // Firebaseとの通信は常にネットワークを使う。
-const CACHE = "sync-alarm-v61";
+const CACHE = "sync-alarm-v62";
 const LIB_CACHE = "sync-alarm-lib-v1";     // three.js / three-vrm 等のCDNライブラリ
 const ASSET_CACHE = "sync-alarm-assets-v1"; // モデル・モーション・一覧テキスト
 const KEEP = [CACHE, LIB_CACHE, ASSET_CACHE, "sync-alarm-bgm-v1", "sync-alarm-vrm-v1"];
