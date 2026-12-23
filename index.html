@@ -4100,7 +4100,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v64";
+const APP_VERSION = "v65";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
@@ -4130,38 +4130,57 @@ loadVrmaList();
 applySecVisibility();
 applyLanguage();
 boot();
-/* ノートPCのタッチパッド対応（Windows/Edge等）：
-   ピンチはCtrl+ホイールとして届くので、ページの拡大縮小は禁止して
-   タッチパネルでのピンチと同じ動作（メモの文字リサイズ／キャラのリサイズ・頭上ズーム）に割り当てる。
-   2本指ツイストはブラウザに届かないため、Alt+ホイール（2本指スクロール）を回転の代わりにする。 */
+/* ノートPCのタッチパッド対応（Windows/Edge・Mac/Safari等）：
+   ピンチはCtrl+ホイール（Edge/Chrome）または gesture イベント（Safari）として届くので、
+   ページの拡大縮小は禁止してタッチパネルでのピンチと同じ動作
+   （メモの文字リサイズ／キャラのリサイズ・頭上ズーム）に割り当てる。
+   Safariでは2本指ツイスト（回転）も gesture イベントで届くので回転に割り当てる。
+   ツイストが届かない環境向けに、Alt+ホイール（2本指スクロール）も回転の代わりにする。 */
 let altWheelAcc = 0;
+function applyPinchFactor(factor){
+  const holoOpen = $("holoOverlay").classList.contains("show");
+  const memoOpen = $("memoOverlay").classList.contains("show") || $("kbdOverlay").classList.contains("show");
+  if(holoOpen){
+    if(holoPosition === "top"){
+      viewTopFov = Math.min(90, Math.max(15, viewTopFov / factor));
+    } else {
+      viewScale = Math.min(holoSizeMax, Math.max(0.4, (viewScale || 1) * factor));
+    }
+    viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  } else if(memoOpen){
+    memoZoom = Math.min(4, Math.max(0.6, memoZoom * factor));
+    memoApplyZoom(); memoScheduleZoomWrite();
+  }
+}
+function applyTwistDeg(deg){
+  const holoOpen = $("holoOverlay").classList.contains("show");
+  const memoOpen = $("memoOverlay").classList.contains("show") || $("kbdOverlay").classList.contains("show");
+  if(holoOpen){
+    // キャラクターの回転（頭上表示での2本指ツイストと同じ向き）
+    viewRotY -= deg * Math.PI / 180 * (holoFlip ? -1 : 1);
+    viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+  } else if(memoOpen){
+    // メモ画面の90°回転（2本指ツイストと同じ）。一定角度ごとに1段階
+    altWheelAcc += deg;
+    if(Math.abs(altWheelAcc) >= 45){
+      memoSetRot(memoRot + (altWheelAcc > 0 ? 90 : -90), true);
+      altWheelAcc = 0;
+    }
+  }
+}
 document.addEventListener("wheel", (e)=>{
   const holoOpen = $("holoOverlay").classList.contains("show");
   const memoOpen = $("memoOverlay").classList.contains("show") || $("kbdOverlay").classList.contains("show");
   if(e.ctrlKey){
     e.preventDefault(); // ページの拡大縮小は禁止
-    const factor = Math.exp(-e.deltaY * 0.002); // ピンチで広げる＝拡大
-    if(holoOpen){
-      if(holoPosition === "top"){
-        viewTopFov = Math.min(90, Math.max(15, viewTopFov / factor));
-      } else {
-        viewScale = Math.min(holoSizeMax, Math.max(0.4, (viewScale || 1) * factor));
-      }
-      viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
-    } else if(memoOpen){
-      memoZoom = Math.min(4, Math.max(0.6, memoZoom * factor));
-      memoApplyZoom(); memoScheduleZoomWrite();
-    }
+    applyPinchFactor(Math.exp(-e.deltaY * 0.002)); // ピンチで広げる＝拡大
     return;
   }
   if(e.altKey && (holoOpen || memoOpen)){
     e.preventDefault();
     if(holoOpen){
-      // キャラクターの回転（頭上表示での2本指ツイストと同じ）
-      viewRotY -= e.deltaY * 0.002 * (holoFlip ? -1 : 1);
-      viewDirty = true; holoApplyTransform(); holoScheduleViewWrite();
+      applyTwistDeg(e.deltaY * 0.12);
     } else {
-      // メモ画面の90°回転（2本指ツイストと同じ）。一定量スクロールするごとに1段階
       altWheelAcc += e.deltaY;
       if(Math.abs(altWheelAcc) >= 120){
         memoSetRot(memoRot + (altWheelAcc > 0 ? 90 : -90), true);
@@ -4170,7 +4189,27 @@ document.addEventListener("wheel", (e)=>{
     }
   }
 }, { passive: false });
-document.addEventListener("gesturestart", (e)=> e.preventDefault());
+/* Safari（MacBookタッチパッド）：ピンチ＝scale、2本指ツイスト＝rotation */
+let gestureLastScale = 1, gestureLastRot = 0;
+document.addEventListener("gesturestart", (e)=>{
+  e.preventDefault(); // ページの拡大縮小は禁止
+  gestureLastScale = e.scale || 1;
+  gestureLastRot = e.rotation || 0;
+});
+document.addEventListener("gesturechange", (e)=>{
+  e.preventDefault();
+  const scale = e.scale || 1;
+  if(gestureLastScale > 0 && scale !== gestureLastScale){
+    applyPinchFactor(scale / gestureLastScale);
+  }
+  gestureLastScale = scale;
+  const rot = e.rotation || 0;
+  if(rot !== gestureLastRot){
+    applyTwistDeg(rot - gestureLastRot);
+  }
+  gestureLastRot = rot;
+});
+document.addEventListener("gestureend", (e)=> e.preventDefault());
 </script>
 </body>
 </html>
