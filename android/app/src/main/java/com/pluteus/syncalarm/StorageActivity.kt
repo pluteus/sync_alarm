@@ -160,34 +160,19 @@ class StorageActivity : AppCompatActivity() {
     private fun previewBgm(item: Item) {
         when (startPreview(item)) {
             1 -> { }
-            0 -> binding.storageStatus.text = "プレビューを停止しました（鳴動曲: " + item.name + "）"
+            0 -> binding.storageStatus.text = "プレビューを停止しました: " + item.name
             else -> binding.storageStatus.text = "プレビュー再生に失敗しました: " + item.name
         }
     }
 
-    /** ファイル名タップ：曲＝プレビュー再生＋鳴動曲にセット／モデル＝キャラ変更／モーション＝モーション変更 */
+    /** ファイル名タップ：曲＝プレビュー再生のみ（鳴動曲には設定しない）／モデル＝キャラ変更／モーション＝モーション変更 */
     private fun tapItem(item: Item) {
         val uid = Repo.uid()
         when (item.kind) {
             "bgm" -> {
-                if (uid != null) {
-                    val value = if (item.local) "local:" + item.name else item.name
-                    lifecycleScope.launch {
-                        try {
-                            Repo.settingsDoc(uid)?.set(
-                                mapOf(
-                                    "trackName" to value,
-                                    "trackUpdatedBy" to Prefs.deviceName(this@StorageActivity),
-                                    "trackUpdatedAt" to FieldValue.serverTimestamp()
-                                ),
-                                SetOptions.merge()
-                            )?.await()
-                        } catch (e: Exception) { }
-                    }
-                }
                 previewBgm(item)
                 if (previewing() == item.name) {
-                    binding.storageStatus.text = "鳴動曲にセットしました（プレビュー再生中。もう一度タップで停止）: " + item.name
+                    binding.storageStatus.text = "プレビュー再生中（もう一度タップで停止）: " + item.name
                 }
             }
             "vrm" -> {

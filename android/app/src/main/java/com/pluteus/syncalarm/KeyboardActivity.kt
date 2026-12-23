@@ -69,21 +69,39 @@ class KeyboardActivity : AppCompatActivity() {
             val r = lineRange()
             MemoStore.setCaret(this, r.first + binding.kbdOsInput.selectionStart.coerceAtLeast(0))
         }
+        // 物理キーボード対応：上下矢印で行移動、左右矢印は行端で行をまたぐ、Enterで改行。
         // OS入力欄の行頭でのDELは、前の行との間の改行を消して行をつなげる（効かないIMEでは「行を削除」ボタンを使う）
         binding.kbdOsInput.setOnKeyListener { _, keyCode, e ->
-            if (keyCode == android.view.KeyEvent.KEYCODE_DEL && e.action == android.view.KeyEvent.ACTION_DOWN &&
-                binding.kbdOsInput.selectionStart == 0 && binding.kbdOsInput.selectionEnd == 0
-            ) {
-                val r = lineRange()
-                if (r.first > 0) {
-                    MemoStore.setLocal(this, MemoStore.text.removeRange(r.first - 1, r.first), r.first - 1)
-                    syncOsInput()
-                    true
-                } else {
-                    false
-                }
-            } else {
+            if (e.action != android.view.KeyEvent.ACTION_DOWN) {
                 false
+            } else when (keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> { moveCaretLine(-1); true }
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { moveCaretLine(1); true }
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT ->
+                    if (binding.kbdOsInput.selectionStart == 0 && binding.kbdOsInput.selectionEnd == 0 &&
+                        MemoStore.caret > 0
+                    ) { moveCaretChar(-1); true } else false
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT ->
+                    if (binding.kbdOsInput.selectionStart == binding.kbdOsInput.text.length &&
+                        binding.kbdOsInput.selectionEnd == binding.kbdOsInput.text.length &&
+                        MemoStore.caret < MemoStore.text.length
+                    ) { moveCaretChar(1); true } else false
+                android.view.KeyEvent.KEYCODE_ENTER,
+                android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> { insert("\n"); syncOsInput(); true }
+                android.view.KeyEvent.KEYCODE_DEL ->
+                    if (binding.kbdOsInput.selectionStart == 0 && binding.kbdOsInput.selectionEnd == 0) {
+                        val r = lineRange()
+                        if (r.first > 0) {
+                            MemoStore.setLocal(this, MemoStore.text.removeRange(r.first - 1, r.first), r.first - 1)
+                            syncOsInput()
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                else -> false
             }
         }
 
@@ -114,6 +132,20 @@ class KeyboardActivity : AppCompatActivity() {
             }
         }
         applyMode(focusOs = false)
+    }
+
+    /** 入力欄にフォーカスが無い状態で物理キーを押したら、入力欄へフォーカスを戻してから処理する。 */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && !binding.kbdOsInput.hasFocus()) {
+            val kc = event.keyCode
+            if (kc == android.view.KeyEvent.KEYCODE_DEL || kc == android.view.KeyEvent.KEYCODE_ENTER ||
+                kc in android.view.KeyEvent.KEYCODE_DPAD_UP..android.view.KeyEvent.KEYCODE_DPAD_RIGHT ||
+                event.unicodeChar != 0
+            ) {
+                binding.kbdOsInput.requestFocus()
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

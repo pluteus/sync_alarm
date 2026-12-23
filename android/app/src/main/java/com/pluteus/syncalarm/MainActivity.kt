@@ -593,6 +593,10 @@ class MainActivity : AppCompatActivity() {
                     // 再び有効にしたら「終了」印も外す
                     Repo.alarmsCol(uid)?.document(a.id)
                         ?.update(mapOf("enabled" to true, "finishedAt" to FieldValue.delete()))
+                    // オンにした直後は有効のみ表示にする
+                    Prefs.setSecFold(this, "a", 1)
+                    applySecVisibility()
+                    renderAlarms()
                 }
             }
             row.editBtn.text = Lang.s(this, "編集")
@@ -658,6 +662,10 @@ class MainActivity : AppCompatActivity() {
                             "startedBy" to Prefs.deviceName(this)
                         )
                     )
+                    // 開始した直後は開始中のみ表示にする
+                    Prefs.setSecFold(this, "t", 1)
+                    applySecVisibility()
+                    renderTimers()
                 }
             } else if (paused) {
                 row.resumeBtn.visibility = View.VISIBLE
