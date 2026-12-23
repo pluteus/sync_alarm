@@ -56,7 +56,8 @@
   .alarm:last-child{border-bottom:0}
   .alarm .time{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
   .alarm .meta{flex:1;min-width:0}
-  .alarm .label{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .alarm .label{font-size:14px;white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+  .alarm .label::-webkit-scrollbar{display:none}
   .alarm .days{font-size:11.5px;color:var(--muted)}
   .switch{position:relative;width:52px;height:30px;flex:none}
   .switch input{opacity:0;width:0;height:0}
@@ -1036,7 +1037,7 @@ function updateStorageHeadBtns(){
   $("storageDelBtn").disabled = sel.length === 0;
   $("storageReupBtn").disabled = !sel.some(it=> it.local && it.kind);
 }
-/* ストレージ画面：ファイル名タップ時の動作（曲＝プレビュー再生＋鳴動曲にセット／モデル＝キャラ変更／モーション＝モーション変更） */
+/* ストレージ画面：ファイル名タップ時の動作（曲＝プレビュー再生のみ／モデル＝キャラ変更／モーション＝モーション変更） */
 let storagePreviewAudio = null, storagePreviewName = "";
 function stopStoragePreview(){
   if(storagePreviewAudio){ try{ storagePreviewAudio.pause(); }catch(_){} storagePreviewAudio = null; }
@@ -1091,12 +1092,8 @@ async function storagePlayMotion(name){
 async function storageTapItem(skind, it){
   const status = $("storageStatus");
   if(skind === "bgm"){
-    const value = it.local ? "local:" + it.name : it.name;
-    trackName = value;
-    localStorage.setItem(LS.track, trackName);
-    if(fb && user){ const { fsM } = fb; const r = refs(); await fsM.setDoc(r.settingsDoc, { trackName: trackName, trackUpdatedBy: deviceName || "端末", trackUpdatedAt: fsM.serverTimestamp() }, { merge: true }).catch(()=>{}); }
-    renderTrackSel();
-    if(storagePreviewName === it.name){ stopStoragePreview(); status.textContent = "プレビューを停止しました（鳴動曲: " + it.name + "）"; return; }
+    // タップはプレビュー再生だけ。鳴動曲には設定しない
+    if(storagePreviewName === it.name){ stopStoragePreview(); status.textContent = "プレビューを停止しました: " + it.name; return; }
     stopStoragePreview();
     storagePreviewName = it.name;
     try{
@@ -1109,7 +1106,7 @@ async function storageTapItem(skind, it){
         await storagePreviewAudio.play();
       }
     }catch(_){}
-    status.textContent = "鳴動曲にセットしました（プレビュー再生中。もう一度タップで停止）: " + it.name;
+    status.textContent = "プレビュー再生中（もう一度タップで停止）: " + it.name;
     return;
   }
   if(skind === "vrm"){
@@ -1960,6 +1957,25 @@ $("kbdOsInput").addEventListener("input", (e)=>{
   );
 });
 $("kbdOsInput").addEventListener("keydown", (e)=>{
+  // 物理キーボード：上下矢印で行移動、左右矢印は行端で行をまたぐ
+  if(!e.isComposing && (e.key === "ArrowUp" || e.key === "ArrowDown")){
+    e.preventDefault();
+    kbdMoveLine(e.key === "ArrowUp" ? -1 : 1);
+    syncOsInput(true);
+    return;
+  }
+  if(!e.isComposing && e.key === "ArrowLeft" && e.target.selectionStart === 0 && e.target.selectionEnd === 0 && memoCaretPos > 0){
+    e.preventDefault();
+    memoSetCaret(memoCaretPos - 1);
+    syncOsInput(true);
+    return;
+  }
+  if(!e.isComposing && e.key === "ArrowRight" && e.target.selectionStart === e.target.value.length && e.target.selectionEnd === e.target.value.length && memoCaretPos < memoStr.length){
+    e.preventDefault();
+    memoSetCaret(memoCaretPos + 1);
+    syncOsInput(true);
+    return;
+  }
   if(e.key === "Enter" && !e.isComposing){
     e.preventDefault();
     kbdInsert("\n");
@@ -1977,6 +1993,12 @@ $("kbdOsInput").addEventListener("keydown", (e)=>{
       }
     }
   }
+});
+document.addEventListener("keydown", (e)=>{
+  if(!$("kbdOverlay").classList.contains("show")) return;
+  if(document.activeElement === $("kbdOsInput")) return;
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.key.length === 1 || e.key === "Backspace" || e.key.startsWith("Arrow")) syncOsInput(true);
 });
 /* 現在の行をまるごと削除する（どちらの入力モードでも使えるボタン） */
 function kbdDeleteLine(){
@@ -2804,7 +2826,9 @@ function renderAlarms(){
     inp.addEventListener("change", async ()=>{ const { fsM, db } = fb;
       if(!inp.checked){ await fsM.updateDoc(fsM.doc(db,"users",user.uid,"alarms",a.id), { enabled:false }); }
       else { const upd = { enabled: true }; upd.finishedAt = fsM.deleteField(); // 再び有効にしたら「終了」印を外す
-        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"alarms",a.id), upd); } });
+        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"alarms",a.id), upd);
+        setSecFold("a", 1); // オンにした直後は有効のみ表示にする
+      } });
     const edit = document.createElement("button"); edit.className="iconbtn"; edit.textContent = tx("編集");
     edit.addEventListener("click", ()=> openAlarmModal(a));
     row.append(t, meta, sw, edit);
@@ -2844,7 +2868,7 @@ function renderTimers(){
     // 行の表記は「時:分:秒 ラベル 開始 編集」：開始待ちは開始、実行中は一時停止、一時停止中は再開ボタンになる（削除は編集画面の中）
     tm.textContent = standby ? fmtHMS(t.durationMs) : (paused ? fmtHMS(t.pausedMs) : fmtHMS(t.endsAtMs - now));
     const lab = document.createElement("div"); lab.textContent = t.label || "";
-    lab.style.cssText = "flex:1;margin-left:10px;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+    lab.style.cssText = "flex:1;min-width:0;margin-left:10px;font-size:14px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none";
     const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = tx("編集");
     edit.addEventListener("click", ()=> openTimerModal(t));
     row.append(tm, lab);
@@ -2853,6 +2877,7 @@ function renderTimers(){
       start.addEventListener("click", async ()=>{
         const { fsM, db } = fb;
         await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",t.id), { endsAtMs: nowSrv() + (t.durationMs || 0), pausedMs: 0, startedBy: deviceName || "端末" });
+        setSecFold("t", 1); // 開始した直後は開始中のみ表示にする
       });
       row.append(start);
     } else if(paused){
@@ -3990,6 +4015,13 @@ function applySecVisibility(){
   $("alarmSecChev").textContent = st.a === 2 ? "▸" : st.a === 1 ? "▾ " + tx("有効のみ") : "▾";
   $("timerSecChev").textContent = st.t === 2 ? "▸" : st.t === 1 ? "▾ " + tx("開始中のみ") : "▾";
 }
+function setSecFold(key, stage){
+  const st = secFoldState();
+  st[key] = stage;
+  try{ localStorage.setItem(LS.secFold, JSON.stringify(st)); }catch(_){}
+  applySecVisibility();
+  renderAlarms(); renderTimers();
+}
 function toggleSec(key){
   const st = secFoldState();
   st[key] = (st[key] + 1) % 3;
@@ -4063,7 +4095,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v60";
+const APP_VERSION = "v61";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
