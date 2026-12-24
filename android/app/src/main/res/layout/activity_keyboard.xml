@@ -70,7 +70,7 @@
         android:layout_marginTop="10dp"
         android:orientation="horizontal">
 
-        <EditText
+        <com.pluteus.syncalarm.SelEditText
             android:id="@+id/kbdOsInput"
             android:layout_width="0dp"
             android:layout_height="wrap_content"

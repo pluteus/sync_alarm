@@ -135,7 +135,7 @@
                 android:background="@color/line" />
         </FrameLayout>
 
-        <EditText
+        <com.pluteus.syncalarm.SelEditText
             android:id="@+id/memoEdit"
             android:layout_width="0dp"
             android:layout_height="match_parent"

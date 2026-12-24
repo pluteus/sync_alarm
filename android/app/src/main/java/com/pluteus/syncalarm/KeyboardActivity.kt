@@ -65,6 +65,13 @@ class KeyboardActivity : AppCompatActivity() {
         // 入力欄のスワイプでキャレットを上下左右に移動する（両モード共通）
         // ※タップ時の処理もこのリスナの中で行う（setOnTouchListener は後勝ちで
         // 　上書きされるため、別々に登録するとスワイプ側が消えてしまう）
+        // 選択範囲の変化を全端末へ同期する（行内オフセット→全体位置）
+        binding.kbdOsInput.onSelectionChanged = { s, e ->
+            if (!applyingOs) {
+                val r = lineRange()
+                MemoStore.setSelection(this, r.first + s.coerceAtLeast(0), r.first + e.coerceAtLeast(0))
+            }
+        }
         attachCaretSwipe(binding.kbdOsInput) {
             val r = lineRange()
             MemoStore.setCaret(this, r.first + binding.kbdOsInput.selectionStart.coerceAtLeast(0))
@@ -291,8 +298,11 @@ class KeyboardActivity : AppCompatActivity() {
         applyingOs = true
         if (edit.text.toString() != line) edit.setText(line)
         val off = (MemoStore.caret - r.first).coerceIn(0, line.length)
+        val inLine = MemoStore.selStart >= r.first && MemoStore.selEnd <= r.second
+        val ss = if (inLine) MemoStore.selStart - r.first else off
+        val se = if (inLine) MemoStore.selEnd - r.first else off
         try {
-            edit.setSelection(off)
+            edit.setSelection(ss, se)
         } catch (e: Exception) {
             // 範囲外は無視
         }
@@ -378,24 +388,33 @@ class KeyboardActivity : AppCompatActivity() {
 
     private fun copyLine() {
         val r = lineRange()
-        clipboard().setPrimaryClip(
-            ClipData.newPlainText("memo", MemoStore.text.substring(r.first, r.second))
-        )
+        val s = MemoStore.text.substring(r.first, r.second)
+        clipboard().setPrimaryClip(ClipData.newPlainText("memo", s))
+        MemoStore.writeClip(this, s) // 同期クリップボードにも書く
     }
 
     private fun cutLine() {
         val r = lineRange()
-        clipboard().setPrimaryClip(
-            ClipData.newPlainText("memo", MemoStore.text.substring(r.first, r.second))
-        )
+        val s = MemoStore.text.substring(r.first, r.second)
+        clipboard().setPrimaryClip(ClipData.newPlainText("memo", s))
+        MemoStore.writeClip(this, s) // 同期クリップボードにも書く
         MemoStore.setLocal(this, MemoStore.text.substring(0, r.first) + MemoStore.text.substring(r.second), r.first)
         syncOsInput()
     }
 
     private fun pasteAtCaret() {
-        val clip = clipboard().primaryClip ?: return
-        if (clip.itemCount == 0) return
-        val text = clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+        // 他の端末でコピーした文字列（同期クリップボード）を優先する
+        val synced = if (MemoStore.clip.isNotEmpty() && MemoStore.clipBy != Prefs.deviceId(this)) {
+            MemoStore.clip
+        } else {
+            null
+        }
+        val text = synced ?: run {
+            val clip = clipboard().primaryClip ?: return
+            if (clip.itemCount == 0) return
+            clip.getItemAt(0).coerceToText(this)?.toString() ?: return
+        }
+        if (text != MemoStore.clip) MemoStore.writeClip(this, text)
         if (text.isNotEmpty()) {
             insert(text)
             syncOsInput()
