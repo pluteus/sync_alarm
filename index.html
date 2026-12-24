@@ -1693,12 +1693,20 @@ async function fetchMemoOnOpen(){
       const nr = ((Math.round(d.rot) % 360) + 360) % 360;
       if(nr !== memoRot) memoSetRot(nr, false);
     }
+    if(typeof d.clip === "string" && d.clip !== memoClip){
+      memoClip = d.clip;
+      memoClipBy = d.clipBy || "";
+    }
     if(typeof d.text === "string" && d.text !== memoStr){
       memoApplyRemote(d.text, typeof d.caret === "number" ? d.caret : null);
       syncOsInput(false);
-    } else if(typeof d.caret === "number" && d.caret !== memoCaretPos){
+    } else if(typeof d.caret === "number" &&
+              (d.caret !== memoCaretPos || d.selStart !== memoSelStart || d.selEnd !== memoSelEnd)){
       memoCaretPos = Math.max(0, Math.min(d.caret, memoStr.length));
+      memoSelStart = Math.max(0, Math.min(typeof d.selStart === "number" ? d.selStart : d.caret, memoStr.length));
+      memoSelEnd = Math.max(memoSelStart, Math.min(typeof d.selEnd === "number" ? d.selEnd : d.caret, memoStr.length));
       memoLastSentCaret = memoCaretPos;
+      memoLastSentSel = memoSelStart + ":" + memoSelEnd;
       memoRenderViews();
       syncOsInput(false);
     }
@@ -1715,7 +1723,7 @@ function openMemo(){
   const ta = $("memoText");
   memoApplyZoom();
   if(ta.value !== memoStr) ta.value = memoStr;
-  try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
+  try{ ta.setSelectionRange(memoSelStart, memoSelEnd); }catch(_){}
   memoSetSyncState(memoDirty ? "同期待ち…" : "同期済み");
   memoRenderCalc();
 }
@@ -4153,7 +4161,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v66";
+const APP_VERSION = "v67";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
