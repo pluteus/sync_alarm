@@ -32,6 +32,23 @@ class MemoActivity : AppCompatActivity() {
     private var applyingRemote = false
     private var myOpenAt: Long = 0 // 排他利用：この画面を開いた時刻
     private lateinit var scaleDetector: ScaleGestureDetector
+    private var lastPhysicalLandscape: Boolean? = null
+    private val orientationListener by lazy {
+        object : android.view.OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val landscape = orientation in 45..134 || orientation in 225..314
+                val prev = lastPhysicalLandscape
+                lastPhysicalLandscape = landscape
+                if (prev == null || prev == landscape) return
+                // 端末自体が回転した：ツイスト回転は解除し、端末の向きに任せる
+                if (MemoStore.rot != 0) {
+                    MemoStore.setRot(this@MemoActivity, 0)
+                    applyOrientation()
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,9 +56,17 @@ class MemoActivity : AppCompatActivity() {
         setContentView(binding.root)
         MemoStore.start(this)
         // 端末の持ち方による画面回転があったら、ツイスト回転は0にリセットする
-        // （重複するとレイアウト崩れの原因になるため）
+        // （重複するとレイアウト崩れの原因になるため）。
+        // ただしツイスト回転自身が起こした画面回転（rotの向きと一致）ではリセットしない
         val orientation = resources.configuration.orientation
-        if (lastOrientation != 0 && orientation != lastOrientation && MemoStore.rot != 0) {
+        val rotOrientation = when (((MemoStore.rot / 90) % 4 + 4) % 4) {
+            1, 3 -> android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            2 -> android.content.res.Configuration.ORIENTATION_PORTRAIT
+            else -> 0
+        }
+        if (lastOrientation != 0 && orientation != lastOrientation &&
+            MemoStore.rot != 0 && orientation != rotOrientation
+        ) {
             MemoStore.setRot(this, 0)
         }
         lastOrientation = orientation
@@ -157,7 +182,7 @@ class MemoActivity : AppCompatActivity() {
             scaleDetector.onTouchEvent(e)
             if (e.actionMasked == MotionEvent.ACTION_UP) {
                 // EditText 側のカーソル配置が終わってから位置を読む
-                edit.post { MemoStore.setCaret(this@MemoActivity, edit.selectionStart.coerceAtLeast(0)) }
+                edit.post { MemoStore.setSelection(this@MemoActivity, edit.selectionStart.coerceAtLeast(0), edit.selectionEnd.coerceAtLeast(0)) }
             }
             false // EditText 本来のスクロール・選択操作は妨げない
         }
@@ -238,6 +263,8 @@ class MemoActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        lastPhysicalLandscape = null
+        if (orientationListener.canDetectOrientation()) orientationListener.enable()
         MemoStore.onRemoteUpdate = { refreshFromStore() }
         refreshFromStore()
     }
@@ -261,11 +288,13 @@ class MemoActivity : AppCompatActivity() {
             1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             2 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
             3 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            // ツイスト回転していない間は端末の向きに追随する（横持ちで画面回転する）
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         }
     }
 
     override fun onPause() {
+        orientationListener.disable()
         super.onPause()
         MemoStore.onRemoteUpdate = null
         MemoStore.onHistoryChanged = null

@@ -399,6 +399,19 @@ object MemoStore {
                 if (nc != caret) { caret = nc; changed = true }
                 lastSentCaret = caret
             }
+            val ss = snap.getLong("selStart")?.toInt()
+            val se = snap.getLong("selEnd")?.toInt()
+            if (ss != null && se != null) {
+                val nss = ss.coerceIn(0, text.length)
+                val nse = se.coerceIn(nss, text.length)
+                if (nss != selStart || nse != selEnd) { selStart = nss; selEnd = nse; changed = true }
+                lastSentSel = selStart.toString() + ":" + selEnd
+            }
+            val rc = snap.getString("clip")
+            if (rc != null && rc != clip) {
+                clip = rc
+                clipBy = snap.getString("clipBy") ?: ""
+            }
             val z = snap.getDouble("zoom")?.toFloat()
             if (z != null) {
                 val nz = z.coerceIn(0.6f, 4f)
