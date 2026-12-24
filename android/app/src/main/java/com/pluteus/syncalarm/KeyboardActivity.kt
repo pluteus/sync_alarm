@@ -157,6 +157,7 @@ class KeyboardActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        clipboard().addPrimaryClipChangedListener(clipListener)
         MemoStore.onRemoteUpdate = {
             if (MemoStore.screenTakenOver("kbd", myOpenAt)) { finish() } // 他の端末が後から開いた
             // OS入力欄にフォーカスがあっても、この端末で操作していない間はリモートのキャレット・行を反映する
@@ -168,6 +169,7 @@ class KeyboardActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        clipboard().removePrimaryClipChangedListener(clipListener)
         super.onPause()
         MemoStore.onRemoteUpdate = null
         MemoStore.flushNow(this)
@@ -385,6 +387,14 @@ class KeyboardActivity : AppCompatActivity() {
 
     // ---- 行単位のコピー／切り取り／貼り付け（メモ画面と共通の操作） ----
     private fun clipboard() = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    // OSの長押しメニュー等でコピーした文字列も同期クリップボードへ取り込む
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        val clip = clipboard().primaryClip ?: return@OnPrimaryClipChangedListener
+        if (clip.itemCount == 0) return@OnPrimaryClipChangedListener
+        val s = clip.getItemAt(0).coerceToText(this)?.toString() ?: return@OnPrimaryClipChangedListener
+        if (s.isNotEmpty() && s != MemoStore.clip) MemoStore.writeClip(this, s)
+    }
+
 
     private fun copyLine() {
         val r = lineRange()
@@ -403,12 +413,8 @@ class KeyboardActivity : AppCompatActivity() {
     }
 
     private fun pasteAtCaret() {
-        // 他の端末でコピーした文字列（同期クリップボード）を優先する
-        val synced = if (MemoStore.clip.isNotEmpty() && MemoStore.clipBy != Prefs.deviceId(this)) {
-            MemoStore.clip
-        } else {
-            null
-        }
+        // 同期クリップボードを最優先する（同じ端末で画面を切り替えた場合も含む）
+        val synced = if (MemoStore.clip.isNotEmpty()) MemoStore.clip else null
         val text = synced ?: run {
             val clip = clipboard().primaryClip ?: return
             if (clip.itemCount == 0) return

@@ -748,16 +748,40 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) { }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { }
         })
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing != null) "タイマーを編集" else "タイマーを追加")
             .setView(dlg.root)
-            .setPositiveButton(if (existing != null) "保存する" else "追加する") { _, _ ->
+            .create()
+        // 下端ボタン：削除、リセット（一時停止中のみ）、キャンセル、保存
+        dlg.timerSaveBtn.text = Lang.t(this, if (existing != null) "保存する" else "追加する")
+        dlg.timerCancelBtn.text = Lang.t(this, "キャンセル")
+        dlg.timerDeleteBtn.text = Lang.t(this, "削除")
+        dlg.timerResetBtn.text = Lang.t(this, "リセット")
+        if (existing != null) {
+            dlg.timerDeleteBtn.visibility = android.view.View.VISIBLE
+            dlg.timerDeleteBtn.setOnClickListener {
+                Repo.timersCol(uid)?.document(existing.id)?.delete()
+                dialog.dismiss()
+            }
+            if (existing.pausedMs > 0 && existing.endsAtMs <= TimeSync.now(this)) {
+                dlg.timerResetBtn.visibility = android.view.View.VISIBLE
+                dlg.timerResetBtn.setOnClickListener {
+                    // 開始待ちに戻す（設定時間はそのまま。開始ボタンで数え直す）
+                    Repo.timersCol(uid)?.document(existing.id)?.update(
+                        mapOf("endsAtMs" to 0L, "pausedMs" to 0L)
+                    )
+                    dialog.dismiss()
+                }
+            }
+        }
+        dlg.timerCancelBtn.setOnClickListener { dialog.dismiss() }
+        dlg.timerSaveBtn.setOnClickListener {
                 val h = dlg.hoursPicker.value
                 val m = dlg.minutesPicker.value
                 val total = h * 3600000L + m * 60000L
                 if (total <= 0L) {
                     Toast.makeText(this, "時間と分を入れてください", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+                    return@setOnClickListener
                 }
                 val label = dlg.labelInput.text.toString().trim()
                 // 今回の時間を「前回の設定」として覚える（次回のデフォルトになる。全端末で共有）
@@ -789,15 +813,9 @@ class MainActivity : AppCompatActivity() {
                         )
                     )
                 }
+                dialog.dismiss()
             }
-            .setNegativeButton("キャンセル", null)
-            .apply {
-                // 削除は編集画面の中に置く
-                if (existing != null) setNeutralButton("削除") { _, _ ->
-                    Repo.timersCol(uid)?.document(existing.id)?.delete()
-                }
-            }
-            .show()
+        dialog.show()
     }
 
     private fun showAlarmDialog(existing: AlarmItem?) {

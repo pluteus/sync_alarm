@@ -30,6 +30,7 @@ object Lang {
         "次のアラームはありません" to "No upcoming alarm",
         "編集" to "Edit",
         "削除" to "Delete",
+        "リセット" to "Reset",
         "再使用" to "Reuse",
         "開始" to "Start",
         "残" to "left",
