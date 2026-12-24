@@ -1258,6 +1258,10 @@ let memoDirty = false;      // 未送信のローカル変更があるか
 let memoLastSent = memoStr; // 最後に送受信した内容（エコー判定用）
 let memoWriteTimer = 0;
 let memoLastSentCaret = memoCaretPos; // 最後に送受信したキャレット位置
+let memoSelStart = memoCaretPos, memoSelEnd = memoCaretPos; // 選択範囲（全端末で同期）
+let memoLastSentSel = memoCaretPos + ":" + memoCaretPos;
+let memoClip = ""; // 同期クリップボードの文字列
+let memoClipBy = ""; // 同期クリップボードを最後に書いた端末
 let memoCaretTimer = 0;
 let memoLastLocalCaretAt = 0; // この端末で最後にキャレットを動かした時刻（リモート適用の競合回避用）
 function memoSetSyncState(t){ const el = $("memoSyncState"); if(el) el.textContent = t || ""; }
@@ -1275,9 +1279,10 @@ async function memoFlushWrite(){
   const caretAtWrite = memoCaretPos;
   try{
     const { fsM } = fb; const r = refs();
-    await fsM.setDoc(r.memoDoc, { text: text, caret: caretAtWrite, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
+    await fsM.setDoc(r.memoDoc, { text: text, caret: caretAtWrite, selStart: memoSelStart, selEnd: memoSelEnd, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
     memoLastSent = text;
     memoLastSentCaret = caretAtWrite;
+    memoLastSentSel = memoSelStart + ":" + memoSelEnd;
     if(memoStr === text) memoDirty = false;
     memoSetSyncState("同期済み");
   }catch(_){ memoSetSyncState("同期できませんでした"); }
@@ -1304,19 +1309,25 @@ function memoApplyRemote(text, caret){
 }
 /* キャレット位置だけを移動して同期する（タップやカーソル移動用） */
 function memoSetCaret(pos){
-  memoCaretPos = Math.max(0, Math.min(pos, memoStr.length));
+  memoSetSelection(pos, pos);
+}
+function memoSetSelection(start, end){
+  memoSelStart = Math.max(0, Math.min(start, memoStr.length));
+  memoSelEnd = Math.max(memoSelStart, Math.min(end, memoStr.length));
+  memoCaretPos = memoSelEnd;
   memoLastLocalCaretAt = Date.now();
   memoRenderViews();
-  if(memoCaretPos === memoLastSentCaret) return;
+  if(memoCaretPos === memoLastSentCaret && memoSelStart + ":" + memoSelEnd === memoLastSentSel) return;
   if(memoCaretTimer) clearTimeout(memoCaretTimer);
   memoCaretTimer = setTimeout(async ()=>{
     memoCaretTimer = 0;
     if(!fb || !user) return;
     try{
       const { fsM } = fb; const r = refs();
-      const c = memoCaretPos;
-      await fsM.setDoc(r.memoDoc, { caret: c, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
+      const c = memoCaretPos, ss = memoSelStart, se = memoSelEnd;
+      await fsM.setDoc(r.memoDoc, { caret: c, selStart: ss, selEnd: se, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true });
       memoLastSentCaret = c;
+      memoLastSentSel = ss + ":" + se;
       ulog("メモ", "キャレットを送信しました（位置 " + c + "）");
     }catch(_){}
   }, 250);
@@ -1347,6 +1358,7 @@ function memoSetLocal(newText, newCaret){
   newText = memoFixRefs(memoStr, newText);
   memoStr = newText;
   memoCaretPos = Math.max(0, Math.min(newCaret, memoStr.length));
+  memoSelStart = memoCaretPos; memoSelEnd = memoCaretPos; // 編集したら選択は解除
   memoLastLocalCaretAt = Date.now();
   memoSaveLocal();
   memoRenderViews();
@@ -1412,8 +1424,9 @@ function memoRenderViews(){
     ta.value = memoStr;
     try{ ta.setSelectionRange(Math.min(pos, memoStr.length), Math.min(pos, memoStr.length)); }catch(_){}
   }
-  if($("memoOverlay").classList.contains("show") && ta.value === memoStr && ta.selectionStart !== memoCaretPos){
-    try{ ta.setSelectionRange(memoCaretPos, memoCaretPos); }catch(_){}
+  if($("memoOverlay").classList.contains("show") && ta.value === memoStr &&
+     (ta.selectionStart !== memoSelStart || ta.selectionEnd !== memoSelEnd)){
+    try{ ta.setSelectionRange(memoSelStart, memoSelEnd); }catch(_){}
   }
   // メモ画面ではキャレット位置が見えるように入力欄へフォーカスを当てておく（inputmode="none" なのでキーボードは出ない）
   if($("memoOverlay").classList.contains("show") && document.activeElement !== ta){
@@ -1757,8 +1770,11 @@ $("memoText").addEventListener("scroll", memoSyncScroll);
   body.addEventListener("touchend", ()=>{ tracking = false; });
   body.addEventListener("touchcancel", ()=>{ tracking = false; });
 })();
-["click", "keyup", "touchend"].forEach((ev)=>{
-  $("memoText").addEventListener(ev, ()=>{ memoSetCaret($("memoText").selectionStart || 0); });
+["click", "keyup", "touchend", "select"].forEach((ev)=>{
+  $("memoText").addEventListener(ev, ()=>{
+    const ta = $("memoText");
+    memoSetSelection(ta.selectionStart || 0, ta.selectionEnd || 0);
+  });
 });
 (function(){
   const ta = $("memoText");
@@ -1932,7 +1948,9 @@ function syncOsInput(focus){
   const line = memoStr.slice(r.start, r.end);
   if(inp.value !== line) inp.value = line;
   const off = Math.min(memoCaretPos - r.start, line.length);
-  try{ inp.setSelectionRange(off, off); }catch(_){}
+  const ss = (memoSelStart >= r.start && memoSelEnd <= r.end) ? memoSelStart - r.start : off;
+  const se = (memoSelStart >= r.start && memoSelEnd <= r.end) ? memoSelEnd - r.start : off;
+  try{ inp.setSelectionRange(ss, se); }catch(_){}
   if(focus) inp.focus();
 }
 function kbdInsert(text){
@@ -2135,15 +2153,21 @@ function kbdMoveLine(d){
   ovl.addEventListener("pointerup", end);
   ovl.addEventListener("pointercancel", end);
 })();
-["click", "keyup"].forEach((ev)=>{
+["click", "keyup", "select"].forEach((ev)=>{
   $("kbdOsInput").addEventListener(ev, ()=>{
     const inp = $("kbdOsInput");
     const r = kbdLineRange();
-    memoSetCaret(r.start + (inp.selectionStart || 0));
+    memoSetSelection(r.start + (inp.selectionStart || 0), r.start + (inp.selectionEnd || 0));
   });
 });
 /* メモ⇔キーボードの切り替えと、行単位のコピー／切り取り／貼り付け（両画面共通） */
 async function clipWrite(text){
+  // 同期クリップボードにも書く（他の端末の貼り付けで使える）
+  memoClip = text; memoClipBy = deviceId;
+  if(fb && user){
+    const { fsM } = fb; const r = refs();
+    fsM.setDoc(r.memoDoc, { clip: text, clipBy: deviceId, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true }).catch(()=>{});
+  }
   try{ await navigator.clipboard.writeText(text); return; }catch(_){}
   const ta = document.createElement("textarea");
   ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
@@ -2165,7 +2189,9 @@ function memoCutLine(){
   if($("kbdOverlay").classList.contains("show")) syncOsInput(false);
 }
 async function memoPaste(){
-  const t = await clipRead();
+  // 他の端末でコピーした文字列（同期クリップボード）を優先し、無ければOSのクリップボードを使う
+  let t = (memoClip && memoClipBy !== deviceId) ? memoClip : await clipRead();
+  if(t && t !== memoClip) clipWrite(t); // OS側でコピーした分も同期しておく
   if(t) kbdInsert(t);
   if($("kbdOverlay").classList.contains("show")) syncOsInput(false);
 }
@@ -2176,6 +2202,21 @@ $("kbdCopyBtn").addEventListener("click", memoCopyLine);
 $("memoCutBtn").addEventListener("click", memoCutLine);
 $("kbdCutBtn").addEventListener("click", memoCutLine);
 $("memoPasteBtn").addEventListener("click", memoPaste);
+["memoText", "kbdOsInput"].forEach((id)=>{
+  const el = $(id);
+  el.addEventListener("copy", ()=>{
+    const s = el.value.slice(el.selectionStart || 0, el.selectionEnd || 0);
+    if(s) clipWrite(s);
+  });
+  el.addEventListener("cut", ()=>{
+    const s = el.value.slice(el.selectionStart || 0, el.selectionEnd || 0);
+    if(s) clipWrite(s);
+  });
+  el.addEventListener("paste", (e)=>{
+    const s = e.clipboardData && e.clipboardData.getData("text");
+    if(s) clipWrite(s);
+  });
+});
 $("kbdPasteBtn").addEventListener("click", memoPaste);
 /* 音声入力（OS標準の音声認識。認識した文をキャレット位置に挿入する） */
 let kbdRecognizer = null;
@@ -2767,9 +2808,17 @@ async function onSignedIn(){
       closeKbd();
     }
     const remoteCaret = (typeof d.caret === "number") ? d.caret : null;
+    const remoteSelStart = (typeof d.selStart === "number") ? d.selStart : remoteCaret;
+    const remoteSelEnd = (typeof d.selEnd === "number") ? d.selEnd : remoteCaret;
     if(d.updatedBy === deviceId){ // 自分の書き込みのエコー
       if(remoteCaret !== null) memoLastSentCaret = remoteCaret;
+      if(remoteSelStart !== null && remoteSelEnd !== null) memoLastSentSel = remoteSelStart + ":" + remoteSelEnd;
       return;
+    }
+    // 同期クリップボードの受信
+    if(typeof d.clip === "string" && d.clip !== memoClip){
+      memoClip = d.clip;
+      memoClipBy = d.clipBy || "";
     }
     // ズーム倍率の同期（本文・キャレットとは独立に取り込む）
     if(typeof d.zoom === "number" && isFinite(d.zoom)){
@@ -2784,11 +2833,15 @@ async function onSignedIn(){
     if(typeof d.text === "string" && d.text !== memoLastSent){
       if(memoDirty) return; // 自分が編集中なら自分の内容を優先する（書き込み完了後に相手側が取り込む）
       memoApplyRemote(d.text, remoteCaret);
-    } else if(remoteCaret !== null && remoteCaret !== memoCaretPos && Date.now() - memoLastLocalCaretAt > 1500){
-      // キャレット位置だけの同期（タップした行・位置が他の端末にも伝わる）。
+    } else if(remoteCaret !== null && Date.now() - memoLastLocalCaretAt > 1500 &&
+              (remoteCaret !== memoCaretPos || remoteSelStart !== memoSelStart || remoteSelEnd !== memoSelEnd)){
+      // キャレット・選択範囲だけの同期（タップした行・位置・選択が他の端末にも伝わる）。
       // この端末で直前にキャレットを動かしている間だけ競合回避で取り込まない
       memoCaretPos = Math.max(0, Math.min(remoteCaret, memoStr.length));
+      memoSelStart = Math.max(0, Math.min(remoteSelStart, memoStr.length));
+      memoSelEnd = Math.max(memoSelStart, Math.min(remoteSelEnd, memoStr.length));
       memoLastSentCaret = memoCaretPos;
+      memoLastSentSel = memoSelStart + ":" + memoSelEnd;
       ulog("メモ", "キャレットを受信しました（位置 " + memoCaretPos + "）");
       memoRenderViews();
     }
@@ -4100,7 +4153,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v65";
+const APP_VERSION = "v66";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
