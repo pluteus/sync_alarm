@@ -455,9 +455,10 @@
     <label data-i18n>ラベル（任意）</label>
     <input id="timerLabel" placeholder="例：カップ麺">
     <div class="row" style="margin-top:16px">
-      <button class="primary" id="timerSaveBtn">スタート</button>
-      <button id="timerCancelBtn" data-i18n>キャンセル</button>
       <button id="timerDeleteBtn" style="display:none;color:var(--danger)" data-i18n>削除</button>
+      <button id="timerResetBtn" style="display:none" data-i18n>リセット</button>
+      <button id="timerCancelBtn" data-i18n>キャンセル</button>
+      <button class="primary" id="timerSaveBtn">スタート</button>
     </div>
   </div>
 </div>
@@ -602,7 +603,7 @@ const EN = {
   "有効のみ": "Enabled only", "開始中のみ": "Running only", "有効なアラームはありません。": "No enabled alarms.", "開始中のタイマーはありません。": "No running timers.",
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
   "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "テスト振動（15秒・全端末）":"Test vibration (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
-  "編集":"Edit", "削除":"Delete", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "毎日":"Every day", "平日":"Weekdays", "一回のみ":"One-time",
+  "編集":"Edit", "削除":"Delete", "リセット":"Reset", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "毎日":"Every day", "平日":"Weekdays", "一回のみ":"One-time",
   "小数":"Decimal", "切捨":"Floor", "繰上":"Ceil", "四捨五入":"Round", "アンドゥ":"Undo", "リドゥ":"Redo",
   "（終了）":" (done)", "（ラベルなし）":"(no label)", "このアラームを削除しますか？":"Delete this alarm?", "このタイマーを削除しますか？":"Delete this timer?",
   "タイマーはありません。":"No timers.", "接続中":"Online", "最終確認":"Last seen", "（この端末）":" (this device)", "（名前なし）":"(no name)",
@@ -776,6 +777,9 @@ function syncTimerDigits(){
 function openTimerModal(timer){
   fillTimerSelects();
   $("timerDeleteBtn").style.display = timer ? "" : "none"; // 削除は編集画面の中だけに出す
+  // リセットは一時停止中のときだけ出す（開始待ちに戻して設定時間から数え直せるようにする）
+  $("timerResetBtn").style.display =
+    (timer && Number(timer.pausedMs) > 0 && !(Number(timer.endsAtMs) > nowSrv())) ? "" : "none";
   if(timer){
     // 編集：そのタイマーの設定時間とラベルを引き継ぐ（保存すると保存時点から数え直す）
     editingTimerId = timer.id;
@@ -2198,7 +2202,7 @@ function memoCutLine(){
 }
 async function memoPaste(){
   // 他の端末でコピーした文字列（同期クリップボード）を優先し、無ければOSのクリップボードを使う
-  let t = (memoClip && memoClipBy !== deviceId) ? memoClip : await clipRead();
+  let t = memoClip ? memoClip : await clipRead();
   if(t && t !== memoClip) clipWrite(t); // OS側でコピーした分も同期しておく
   if(t) kbdInsert(t);
   if($("kbdOverlay").classList.contains("show")) syncOsInput(false);
@@ -3039,6 +3043,12 @@ $("timerDeleteBtn").addEventListener("click", async ()=>{
   if(!confirm(tx("このタイマーを削除しますか？"))) return;
   const { fsM, db } = fb;
   await fsM.deleteDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId));
+  closeTimerModal();
+});
+$("timerResetBtn").addEventListener("click", async ()=>{
+  if(!editingTimerId) return;
+  const { fsM, db } = fb;
+  await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { endsAtMs: 0, pausedMs: 0 });
   closeTimerModal();
 });
 $("timerSaveBtn").addEventListener("click", async ()=>{
@@ -4161,7 +4171,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v67";
+const APP_VERSION = "v68";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
