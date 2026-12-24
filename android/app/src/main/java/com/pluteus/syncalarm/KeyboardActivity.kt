@@ -89,8 +89,8 @@ class KeyboardActivity : AppCompatActivity() {
                         MemoStore.caret > 0
                     ) { moveCaretChar(-1); true } else false
                 android.view.KeyEvent.KEYCODE_DPAD_RIGHT ->
-                    if (binding.kbdOsInput.selectionStart == binding.kbdOsInput.text.length &&
-                        binding.kbdOsInput.selectionEnd == binding.kbdOsInput.text.length &&
+                    if (binding.kbdOsInput.selectionStart == (binding.kbdOsInput.text?.length ?: 0) &&
+                        binding.kbdOsInput.selectionEnd == (binding.kbdOsInput.text?.length ?: 0) &&
                         MemoStore.caret < MemoStore.text.length
                     ) { moveCaretChar(1); true } else false
                 android.view.KeyEvent.KEYCODE_ENTER,
