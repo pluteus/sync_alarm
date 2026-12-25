@@ -265,6 +265,11 @@
     <div class="row" style="margin-top:14px">
       <button class="primary" id="openTimerBtn" data-i18n>＋ タイマーを追加</button>
     </div>
+    <h2 class="sec-head" id="locSecHead" style="margin-top:22px"><span data-i18n>位置アラーム</span> <span class="sec-chev" id="locSecChev">▾</span></h2>
+    <div id="locList"><p class="sub">位置アラームはありません。</p></div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="openLocBtn" data-i18n>＋ 位置アラームを追加</button>
+    </div>
   </div>
 
   <div class="note">
@@ -463,6 +468,33 @@
   </div>
 </div>
 
+<!-- 位置アラーム追加／編集モーダル -->
+<div class="modal-overlay" id="locModal">
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-label="位置アラーム設定">
+    <div class="modal-head">
+      <h2 id="locModalTitle">位置アラームを追加</h2>
+      <button class="modal-close" id="closeLocModalBtn" aria-label="閉じる">✕</button>
+    </div>
+    <label data-i18n>駅・ランドマーク検索</label>
+    <div class="row">
+      <input id="locSearchInput" placeholder="例：西日暮里駅" style="flex:1">
+      <button id="locSearchBtn" data-i18n>検索</button>
+    </div>
+    <div id="locResults" style="margin-top:8px"></div>
+    <p class="sub" id="locPicked">場所が選ばれていません</p>
+    <label data-i18n>範囲（メートル）</label>
+    <input id="locRadius" inputmode="numeric" value="500">
+    <label data-i18n>ラベル</label>
+    <input id="locLabel" placeholder="例：西日暮里駅">
+    <p class="sub">保存すると自動でオンになり、端末が範囲内に入ると全端末で鳴ります。鳴った後は自動でオフになります。Web版はアプリを開いている間だけ位置を見張ります。</p>
+    <div class="row" style="margin-top:16px">
+      <button id="locDeleteBtn" style="display:none;color:var(--danger)" data-i18n>削除</button>
+      <button id="locCancelBtn" data-i18n>キャンセル</button>
+      <button class="primary" id="locSaveBtn">保存してオン</button>
+    </div>
+  </div>
+</div>
+
 <!-- ログオーバーレイ：開閉は端末ごと。この端末の転送・読み込み・エラーの記録 -->
 <div id="logOverlay">
   <div class="ovl-head">
@@ -603,7 +635,7 @@ const EN = {
   "有効のみ": "Enabled only", "開始中のみ": "Running only", "有効なアラームはありません。": "No enabled alarms.", "開始中のタイマーはありません。": "No running timers.",
   "アラーム":"Alarms", "タイマー":"Timers", "＋ アラームを追加":"＋ Add alarm", "＋ タイマーを追加":"＋ Add timer",
   "テスト鳴動（15秒・全端末）":"Test ring (15s · all devices)", "テスト振動（15秒・全端末）":"Test vibration (15s · all devices)", "次のアラームはありません":"No upcoming alarm",
-  "編集":"Edit", "削除":"Delete", "リセット":"Reset", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "毎日":"Every day", "平日":"Weekdays", "一回のみ":"One-time",
+  "編集":"Edit", "削除":"Delete", "リセット":"Reset", "位置アラーム":"Location alarms", "＋ 位置アラームを追加":"＋ Add location alarm", "駅・ランドマーク検索":"Search station / landmark", "検索":"Search", "範囲（メートル）":"Radius (meters)", "ラベル":"Label", "再使用":"Reuse", "開始":"Start", "一時停止":"Pause", "再開":"Resume", "停止":"Stop", "行を削除":"Delete line", "残":"left", "くり返し":"repeat", "毎日":"Every day", "平日":"Weekdays", "一回のみ":"One-time",
   "小数":"Decimal", "切捨":"Floor", "繰上":"Ceil", "四捨五入":"Round", "アンドゥ":"Undo", "リドゥ":"Redo",
   "（終了）":" (done)", "（ラベルなし）":"(no label)", "このアラームを削除しますか？":"Delete this alarm?", "このタイマーを削除しますか？":"Delete this timer?",
   "タイマーはありません。":"No timers.", "接続中":"Online", "最終確認":"Last seen", "（この端末）":" (this device)", "（名前なし）":"(no name)",
@@ -634,7 +666,7 @@ function applyLanguage(){
   });
   $("langJaBtn").classList.toggle("primary", lang === "ja");
   $("langEnBtn").classList.toggle("primary", lang === "en");
-  renderAlarms(); renderTimers(); renderDevices(); renderStorage();
+  renderAlarms(); renderTimers(); renderLocAlarms(); renderDevices(); renderStorage();
   renderToggles(); // テスト鳴動／テスト振動の表記を音設定に合わせる
 }
 
@@ -645,6 +677,7 @@ if(!deviceId){ deviceId = "dev-" + Math.random().toString(36).slice(2,10) + Date
 let deviceName = localStorage.getItem(LS.devName) || "";
 let alarms = [];        // {id,time,label,days,enabled}
 let timers = [];        // {id,label,durationMs,endsAtMs}
+let locAlarms = [];     // {id,label,lat,lng,radiusM,enabled}
 let state = null;       // state/current
 let devices = [];
 let offsetMs = 0;       // サーバー時刻 - 端末時刻
@@ -2489,6 +2522,7 @@ function refs(){
   return {
     alarmsCol: fsM.collection(db, "users", uid, "alarms"),
     timersCol: fsM.collection(db, "users", uid, "timers"),
+    locCol: fsM.collection(db, "users", uid, "locAlarms"),
     stateDoc: fsM.doc(db, "users", uid, "state", "current"),
     holoStateDoc: fsM.doc(db, "users", uid, "state", "holo"),
     memoDoc: fsM.doc(db, "users", uid, "state", "memo"),
@@ -2698,6 +2732,11 @@ async function onSignedIn(){
     timers = snap.docs.map(d=>({ id:d.id, ...d.data() }));
     timers.sort((a,b)=> (a.endsAtMs||0) - (b.endsAtMs||0));
     renderTimers();
+  }));
+  unsubs.push(fsM.onSnapshot(r.locCol, (snap)=>{
+    locAlarms = snap.docs.map(d=>({ id:d.id, ...d.data() }));
+    renderLocAlarms();
+    updateLocWatch();
   }));
   unsubs.push(fsM.onSnapshot(r.stateDoc, (snap)=>{
     const prev = state;
@@ -2969,6 +3008,150 @@ function renderTimers(){
     el.appendChild(row);
   }
 }
+
+/* ---------- 位置アラーム ---------- */
+let editingLocId = null;
+let locPicked = null; // {name, lat, lng}
+let locWatchId = null;
+const locInside = {}; // id -> true/false（範囲外→範囲内の遷移でだけ鳴らす）
+function locDistM(lat1, lng1, lat2, lng2){
+  const R = 6371000, p = Math.PI / 180;
+  const a = Math.sin((lat2-lat1)*p/2)**2 + Math.cos(lat1*p)*Math.cos(lat2*p)*Math.sin((lng2-lng1)*p/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function renderLocAlarms(){
+  const el = $("locList");
+  if(!el) return;
+  if(!locAlarms.length){ el.innerHTML = '<p class="sub">' + tx("位置アラームはありません。") + '</p>'; return; }
+  const onlyEnabled = secFoldState().l === 1;
+  const list = onlyEnabled ? locAlarms.filter(a => a.enabled) : locAlarms;
+  if(!list.length){ el.innerHTML = '<p class="sub">' + tx("有効な位置アラームはありません。") + '</p>'; return; }
+  el.innerHTML = "";
+  for(const a of list){
+    const row = document.createElement("div"); row.className = "alarm";
+    const t = document.createElement("div"); t.className = "time"; t.style.fontSize = "24px"; t.textContent = "📍";
+    const meta = document.createElement("div"); meta.className = "meta";
+    const lab = document.createElement("div"); lab.className = "label"; lab.textContent = a.label || tx("（ラベルなし）");
+    const dys = document.createElement("div"); dys.className = "days";
+    dys.textContent = tx("半径") + (a.radiusM || 500) + "m" + ((!a.enabled && a.finishedAt) ? tx("（終了）") : "");
+    meta.append(lab, dys);
+    const sw = document.createElement("label"); sw.className = "switch";
+    const inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = !!a.enabled;
+    const sld = document.createElement("span"); sld.className = "slider";
+    sw.append(inp, sld);
+    inp.addEventListener("change", async ()=>{ const { fsM, db } = fb;
+      if(!inp.checked){ await fsM.updateDoc(fsM.doc(db,"users",user.uid,"locAlarms",a.id), { enabled:false }); }
+      else { const upd = { enabled:true }; upd.finishedAt = fsM.deleteField();
+        delete locInside[a.id];
+        await fsM.updateDoc(fsM.doc(db,"users",user.uid,"locAlarms",a.id), upd);
+        setSecFold("l", 1);
+      } });
+    const edit = document.createElement("button"); edit.className = "iconbtn"; edit.textContent = tx("編集");
+    edit.addEventListener("click", ()=> openLocModal(a));
+    row.append(t, meta, sw, edit);
+    el.appendChild(row);
+  }
+}
+function openLocModal(a){
+  editingLocId = a ? a.id : null;
+  locPicked = a ? { name: a.label || "", lat: a.lat, lng: a.lng } : null;
+  $("locModalTitle").textContent = tx(a ? "位置アラームを編集" : "位置アラームを追加");
+  $("locDeleteBtn").style.display = a ? "" : "none";
+  $("locSearchInput").value = "";
+  $("locResults").innerHTML = "";
+  $("locRadius").value = String(a ? (a.radiusM || 500) : 500);
+  $("locLabel").value = a ? (a.label || "") : "";
+  $("locPicked").textContent = a
+    ? "📍 " + (a.label || "") + "（" + Number(a.lat).toFixed(5) + ", " + Number(a.lng).toFixed(5) + "）"
+    : tx("場所が選ばれていません");
+  $("locModal").classList.add("show");
+}
+function closeLocModal(){ editingLocId = null; $("locModal").classList.remove("show"); }
+async function locSearch(){
+  const q = $("locSearchInput").value.trim();
+  if(!q) return;
+  const box = $("locResults");
+  box.innerHTML = '<p class="sub">' + tx("検索中…") + '</p>';
+  try{
+    const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=ja&countrycodes=jp&q=" + encodeURIComponent(q);
+    const res = await fetch(url);
+    const items = await res.json();
+    box.innerHTML = "";
+    if(!items.length){ box.innerHTML = '<p class="sub">' + tx("見つかりませんでした。") + '</p>'; return; }
+    for(const it of items){
+      const name = it.name || (it.display_name || "").split(",")[0].trim();
+      const b = document.createElement("button");
+      b.style.cssText = "display:block;width:100%;text-align:left;margin:4px 0";
+      b.textContent = "📍 " + it.display_name;
+      b.addEventListener("click", ()=>{
+        locPicked = { name, lat: Number(it.lat), lng: Number(it.lon) };
+        $("locPicked").textContent = "📍 " + it.display_name + "（" + locPicked.lat.toFixed(5) + ", " + locPicked.lng.toFixed(5) + "）";
+        if(!$("locLabel").value.trim()) $("locLabel").value = name; // ラベルはランドマーク名がデフォルト
+        box.innerHTML = "";
+      });
+      box.appendChild(b);
+    }
+  }catch(_){ box.innerHTML = '<p class="sub">' + tx("検索に失敗しました。") + '</p>'; }
+}
+function updateLocWatch(){
+  const anyOn = locAlarms.some(a => a.enabled);
+  if(anyOn && locWatchId === null && navigator.geolocation){
+    locWatchId = navigator.geolocation.watchPosition(onLocPosition, ()=>{},
+      { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+  } else if(!anyOn && locWatchId !== null){
+    navigator.geolocation.clearWatch(locWatchId);
+    locWatchId = null;
+  }
+}
+async function onLocPosition(pos){
+  const { latitude, longitude } = pos.coords;
+  for(const a of locAlarms){
+    if(!a.enabled) continue;
+    const inside = locDistM(latitude, longitude, a.lat, a.lng) <= (a.radiusM || 500);
+    const was = locInside[a.id];
+    locInside[a.id] = inside;
+    if(inside && was === false){
+      // 範囲外から範囲内に入った：鳴らして自動でオフにする
+      const { fsM, db } = fb;
+      await fsM.updateDoc(fsM.doc(db,"users",user.uid,"locAlarms",a.id),
+        { enabled:false, finishedAt: fsM.serverTimestamp() }).catch(()=>{});
+      startRing("alarm", a.label || "位置アラーム", "📍 " + tx("半径") + (a.radiusM || 500) + "m" + tx("以内"), "");
+      writeState({ ringing:true, alarmId:a.id, label:a.label || "位置アラーム",
+        timeText:"📍 " + tx("半径") + (a.radiusM || 500) + "m" + tx("以内"),
+        startedBy: deviceName || "端末", snoozeUntil:null, test:null, startedAtMs: nowSrv() }).catch(()=>{});
+    }
+  }
+}
+$("openLocBtn").addEventListener("click", ()=> openLocModal(null));
+$("locSearchBtn").addEventListener("click", locSearch);
+$("locSearchInput").addEventListener("keydown", (e)=>{ if(e.key === "Enter") locSearch(); });
+$("locCancelBtn").addEventListener("click", closeLocModal);
+$("closeLocModalBtn").addEventListener("click", closeLocModal);
+$("locModal").addEventListener("click", (e)=>{ if(e.target === $("locModal")) closeLocModal(); });
+$("locDeleteBtn").addEventListener("click", async ()=>{
+  if(!editingLocId) return;
+  if(!confirm(tx("この位置アラームを削除しますか？"))) return;
+  const { fsM, db } = fb;
+  await fsM.deleteDoc(fsM.doc(db,"users",user.uid,"locAlarms",editingLocId));
+  closeLocModal();
+});
+$("locSaveBtn").addEventListener("click", async ()=>{
+  if(!locPicked){ alert(tx("検索して場所を選んでください")); return; }
+  const radiusM = Math.max(10, Math.min(100000, Number($("locRadius").value) || 500));
+  const label = $("locLabel").value.trim() || locPicked.name;
+  const { fsM, db } = fb; const r = refs();
+  const data = { label, lat: locPicked.lat, lng: locPicked.lng, radiusM, enabled: true };
+  if(editingLocId){
+    data.finishedAt = fsM.deleteField();
+    delete locInside[editingLocId];
+    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"locAlarms",editingLocId), data);
+  } else {
+    await fsM.addDoc(r.locCol, { ...data, createdBy: deviceName || "端末", createdAt: fsM.serverTimestamp() });
+  }
+  closeLocModal();
+  setSecFold("l", 1); // 保存＝オンにした直後は有効のみ表示にする
+});
+
 function renderDevices(){
   const el = $("deviceList");
   if(!el) return;
@@ -4076,37 +4259,40 @@ renderTheme();
 function secFoldState(){
   try{
     const v = JSON.parse(localStorage.getItem(LS.secFold) || "null");
-    if(v && typeof v === "object") return { a: v.a | 0, t: v.t | 0 };
+    if(v && typeof v === "object") return { a: v.a | 0, t: v.t | 0, l: v.l | 0 };
   }catch(_){}
   // 旧形式（閉じているセクションの集合）から移行
   try{
     const closed = new Set(JSON.parse(localStorage.getItem(LS.secClosed) || "[]"));
-    return { a: closed.has("a") ? 2 : 0, t: closed.has("t") ? 2 : 0 };
-  }catch(_){ return { a: 0, t: 0 }; }
+    return { a: closed.has("a") ? 2 : 0, t: closed.has("t") ? 2 : 0, l: 0 };
+  }catch(_){ return { a: 0, t: 0, l: 0 }; }
 }
 function applySecVisibility(){
   const st = secFoldState();
   $("alarmList").style.display = st.a === 2 ? "none" : "";
   $("timerList").style.display = st.t === 2 ? "none" : "";
+  $("locList").style.display = st.l === 2 ? "none" : "";
   $("alarmSecChev").textContent = st.a === 2 ? "▸" : st.a === 1 ? "▾ " + tx("有効のみ") : "▾";
   $("timerSecChev").textContent = st.t === 2 ? "▸" : st.t === 1 ? "▾ " + tx("開始中のみ") : "▾";
+  $("locSecChev").textContent = st.l === 2 ? "▸" : st.l === 1 ? "▾ " + tx("有効のみ") : "▾";
 }
 function setSecFold(key, stage){
   const st = secFoldState();
   st[key] = stage;
   try{ localStorage.setItem(LS.secFold, JSON.stringify(st)); }catch(_){}
   applySecVisibility();
-  renderAlarms(); renderTimers();
+  renderAlarms(); renderTimers(); renderLocAlarms();
 }
 function toggleSec(key){
   const st = secFoldState();
   st[key] = (st[key] + 1) % 3;
   try{ localStorage.setItem(LS.secFold, JSON.stringify(st)); }catch(_){}
   applySecVisibility();
-  renderAlarms(); renderTimers();
+  renderAlarms(); renderTimers(); renderLocAlarms();
 }
 $("alarmSecHead").addEventListener("click", ()=> toggleSec("a"));
 $("timerSecHead").addEventListener("click", ()=> toggleSec("t"));
+$("locSecHead").addEventListener("click", ()=> toggleSec("l"));
 $("tabHoloBtn").addEventListener("click", ()=>{
   updateHoloModelHint();
 });
@@ -4171,7 +4357,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v68";
+const APP_VERSION = "v69";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
