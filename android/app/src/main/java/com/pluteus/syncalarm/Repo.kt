@@ -24,6 +24,9 @@ object Repo {
     fun timersCol(uid: String): CollectionReference? =
         db()?.collection("users")?.document(uid)?.collection("timers")
 
+    fun locCol(uid: String): CollectionReference? =
+        db()?.collection("users")?.document(uid)?.collection("locAlarms")
+
     fun stateDoc(uid: String): DocumentReference? =
         db()?.collection("users")?.document(uid)?.collection("state")?.document("current")
 

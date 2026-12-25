@@ -63,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     private var signInClient: GoogleSignInClient? = null
     private var alarms: List<AlarmItem> = emptyList()
     private var timers: List<TimerItem> = emptyList()
+    private var locs: List<LocAlarmItem> = emptyList()
+    private var locsReg: ListenerRegistration? = null
     private var timersReg: ListenerRegistration? = null
     private val timerRemainViews = mutableMapOf<String, TextView>()
     private var alarmsReg: ListenerRegistration? = null
@@ -155,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         // セクションの折りたたみ（見出しタップでアラーム行／タイマー行を表示・非表示）
         binding.alarmSecHead.setOnClickListener { toggleSec("a") }
         binding.timerSecHead.setOnClickListener { toggleSec("t") }
+        binding.locSecHead.setOnClickListener { toggleSec("l") }
         applySecVisibility()
         applyLanguage()
         binding.memoBtn.setOnClickListener {
@@ -182,6 +185,7 @@ class MainActivity : AppCompatActivity() {
         binding.holoBtn.setOnClickListener { startHologram() }
         binding.addBtn.setOnClickListener { showAlarmDialog(null) }
         binding.addTimerBtn.setOnClickListener { showTimerDialog() }
+        binding.addLocBtn.setOnClickListener { showLocDialog(null) }
         binding.testBtn.setOnClickListener {
             val uid = Repo.uid() ?: return@setOnClickListener
             Repo.stateDoc(uid)?.set(
@@ -354,6 +358,13 @@ class MainActivity : AppCompatActivity() {
             renderTimers()
             AlarmScheduler.rescheduleTimers(this, timers)
         }
+        locsReg?.remove()
+        locsReg = Repo.locCol(uid)?.addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            locs = snap.documents.map { LocAlarmItem.fromDoc(it) }
+            renderLocs()
+            LocWatchService.sync(this, locs)
+        }
         // 同期設定（音ON/OFF・鳴動曲）：他端末で切り替えたらこの端末にも反映する
         val sDoc = Repo.settingsDoc(uid)
         settingsReg?.remove()
@@ -430,6 +441,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopMainListeners() {
         alarmsReg?.remove(); alarmsReg = null
         timersReg?.remove(); timersReg = null
+        locsReg?.remove(); locsReg = null
         stateReg?.remove(); stateReg = null
         settingsReg?.remove(); settingsReg = null
         holoReg?.remove(); holoReg = null
@@ -696,6 +708,189 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun renderLocs() {
+        val container = binding.locsContainer
+        container.removeAllViews()
+        if (locs.isEmpty()) {
+            val tv = TextView(this).apply {
+                text = Lang.s(this@MainActivity, "位置アラームはありません。")
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                textSize = 12.5f
+            }
+            container.addView(tv)
+            return
+        }
+        val list = if (Prefs.secFold(this, "l") == 1) locs.filter { it.enabled } else locs
+        if (list.isEmpty()) {
+            val tv = TextView(this).apply {
+                text = Lang.s(this@MainActivity, "有効な位置アラームはありません。")
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted))
+                textSize = 12.5f
+            }
+            container.addView(tv)
+            return
+        }
+        for (a in list) {
+            val row = com.pluteus.syncalarm.databinding.ItemAlarmBinding.inflate(
+                LayoutInflater.from(this), container, false
+            )
+            row.timeText.text = "📍"
+            row.timeText.textSize = 24f
+            row.labelText.text = a.label
+            row.daysText.text = Lang.s(this, "半径") + a.radiusM + "m" +
+                if (!a.enabled && a.finished) Lang.s(this, "（終了）") else ""
+            row.editBtn.text = Lang.s(this, "編集")
+            row.enabledSwitch.isChecked = a.enabled
+            row.enabledSwitch.setOnCheckedChangeListener { _, checked ->
+                val uid = Repo.uid() ?: return@setOnCheckedChangeListener
+                if (!checked) {
+                    Repo.locCol(uid)?.document(a.id)?.update("enabled", false)
+                } else {
+                    ensureLocationPermission()
+                    Repo.locCol(uid)?.document(a.id)?.update(
+                        mapOf(
+                            "enabled" to true,
+                            "finishedAt" to com.google.firebase.firestore.FieldValue.delete()
+                        )
+                    )
+                    Prefs.setSecFold(this, "l", 1)
+                    applySecVisibility()
+                    renderLocs()
+                }
+            }
+            row.editBtn.setOnClickListener { showLocDialog(a) }
+            container.addView(row.root)
+        }
+    }
+
+    private fun ensureLocationPermission() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.ACCESS_FINE_LOCATION
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 4712)
+        }
+    }
+
+    private fun showLocDialog(existing: LocAlarmItem?) {
+        val uid = Repo.uid() ?: return
+        val dlg = com.pluteus.syncalarm.databinding.DialogLocBinding.inflate(LayoutInflater.from(this))
+        var pickedName = existing?.label ?: ""
+        var pickedLat = existing?.lat
+        var pickedLng = existing?.lng
+        if (existing != null) {
+            dlg.locRadius.setText(existing.radiusM.toString())
+            dlg.locLabel.setText(existing.label)
+            dlg.locPicked.text = "📍 " + existing.label +
+                "（" + "%.5f".format(existing.lat) + ", " + "%.5f".format(existing.lng) + "）"
+            dlg.locDeleteBtn.visibility = View.VISIBLE
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(Lang.s(this, if (existing != null) "位置アラームを編集" else "位置アラームを追加"))
+            .setView(dlg.root)
+            .create()
+        dlg.locSearchBtn.setOnClickListener {
+            val q = dlg.locSearchInput.text.toString().trim()
+            if (q.isEmpty()) return@setOnClickListener
+            dlg.locResults.removeAllViews()
+            val searching = TextView(this).apply { text = Lang.s(this@MainActivity, "検索中…") }
+            dlg.locResults.addView(searching)
+            Thread {
+                val results = mutableListOf<Triple<String, Double, Double>>()
+                var displayNames = listOf<String>()
+                try {
+                    val url = java.net.URL(
+                        "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8" +
+                            "&accept-language=ja&countrycodes=jp&q=" +
+                            java.net.URLEncoder.encode(q, "UTF-8")
+                    )
+                    val conn = url.openConnection() as java.net.HttpURLConnection
+                    conn.setRequestProperty("User-Agent", "sync-alarm-android")
+                    conn.connectTimeout = 10000
+                    conn.readTimeout = 10000
+                    val body = conn.inputStream.bufferedReader().readText()
+                    val arr = org.json.JSONArray(body)
+                    val names = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val name = o.optString("name").ifEmpty {
+                            o.optString("display_name").split(",")[0].trim()
+                        }
+                        results.add(Triple(name, o.optDouble("lat"), o.optDouble("lon")))
+                        names.add(o.optString("display_name"))
+                    }
+                    displayNames = names
+                } catch (_: Exception) { }
+                runOnUiThread {
+                    dlg.locResults.removeAllViews()
+                    if (results.isEmpty()) {
+                        val tv = TextView(this).apply {
+                            text = Lang.s(this@MainActivity, "見つかりませんでした。")
+                        }
+                        dlg.locResults.addView(tv)
+                    }
+                    results.forEachIndexed { idx, r ->
+                        val b = android.widget.Button(this).apply {
+                            text = "📍 " + displayNames[idx]
+                            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                        }
+                        b.setOnClickListener {
+                            pickedName = r.first
+                            pickedLat = r.second
+                            pickedLng = r.third
+                            dlg.locPicked.text = "📍 " + displayNames[idx] +
+                                "（" + "%.5f".format(r.second) + ", " + "%.5f".format(r.third) + "）"
+                            // ラベルはランドマーク名がデフォルト
+                            if (dlg.locLabel.text.toString().trim().isEmpty()) {
+                                dlg.locLabel.setText(r.first)
+                            }
+                            dlg.locResults.removeAllViews()
+                        }
+                        dlg.locResults.addView(b)
+                    }
+                }
+            }.start()
+        }
+        dlg.locDeleteBtn.setOnClickListener {
+            if (existing != null) Repo.locCol(uid)?.document(existing.id)?.delete()
+            dialog.dismiss()
+        }
+        dlg.locCancelBtn.setOnClickListener { dialog.dismiss() }
+        dlg.locSaveBtn.setOnClickListener {
+            val lat = pickedLat
+            val lng = pickedLng
+            if (lat == null || lng == null) {
+                Toast.makeText(this, Lang.s(this, "検索して場所を選んでください"), Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            ensureLocationPermission()
+            val radiusM = (dlg.locRadius.text.toString().toLongOrNull() ?: 500L).coerceIn(10L, 100000L)
+            val label = dlg.locLabel.text.toString().trim().ifEmpty { pickedName }
+            val data = mapOf<String, Any>(
+                "label" to label,
+                "lat" to lat,
+                "lng" to lng,
+                "radiusM" to radiusM,
+                "enabled" to true // 保存すると自動でオン
+            )
+            if (existing != null) {
+                val m = HashMap<String, Any?>(data)
+                m["finishedAt"] = com.google.firebase.firestore.FieldValue.delete()
+                Repo.locCol(uid)?.document(existing.id)?.update(m)
+            } else {
+                val m = HashMap<String, Any?>(data)
+                m["createdBy"] = Prefs.deviceName(this)
+                m["createdAt"] = FieldValue.serverTimestamp()
+                Repo.locCol(uid)?.add(m)
+            }
+            Prefs.setSecFold(this, "l", 1)
+            applySecVisibility()
+            dialog.dismiss()
+        }
+        dialog.show()
+    }
+
     private fun showTimerDialog(existing: TimerItem? = null) {
         val uid = Repo.uid() ?: return
         val dlg = DialogTimerBinding.inflate(LayoutInflater.from(this))
@@ -901,13 +1096,18 @@ class MainActivity : AppCompatActivity() {
     private fun applySecVisibility() {
         val fa = Prefs.secFold(this, "a")
         val ft = Prefs.secFold(this, "t")
+        val fl = Prefs.secFold(this, "l")
         binding.alarmsContainer.visibility = if (fa == 2) View.GONE else View.VISIBLE
         binding.timersContainer.visibility = if (ft == 2) View.GONE else View.VISIBLE
+        binding.locsContainer.visibility = if (fl == 2) View.GONE else View.VISIBLE
         binding.alarmSecHead.text = Lang.s(this, "アラーム") + when (fa) {
             2 -> " ▸"; 1 -> " ▾ " + Lang.s(this, "有効のみ"); else -> " ▾"
         }
         binding.timerSecHead.text = Lang.s(this, "タイマー") + when (ft) {
             2 -> " ▸"; 1 -> " ▾ " + Lang.s(this, "開始中のみ"); else -> " ▾"
+        }
+        binding.locSecHead.text = Lang.s(this, "位置アラーム") + when (fl) {
+            2 -> " ▸"; 1 -> " ▾ " + Lang.s(this, "有効のみ"); else -> " ▾"
         }
     }
 
@@ -929,6 +1129,7 @@ class MainActivity : AppCompatActivity() {
         applySecVisibility()
         renderAlarms()
         renderTimers()
+        renderLocs()
     }
 
     /** 表示言語をメイン画面の文言へ反映する（設定の言語タブから呼ばれる）。 */
@@ -936,9 +1137,11 @@ class MainActivity : AppCompatActivity() {
         binding.testBtn.text = Lang.s(this, if (Prefs.soundEnabled(this)) "テスト鳴動（15秒・全端末）" else "テスト振動（15秒・全端末）")
         binding.addBtn.text = Lang.s(this, "＋ アラームを追加")
         binding.addTimerBtn.text = Lang.s(this, "＋ タイマーを追加")
+        binding.addLocBtn.text = Lang.s(this, "＋ 位置アラームを追加")
         applySecVisibility()
         renderAlarms()
         renderTimers()
+        renderLocs()
     }
 
     /** 設定ダイアログの静的文言へ表示言語を反映する。 */
