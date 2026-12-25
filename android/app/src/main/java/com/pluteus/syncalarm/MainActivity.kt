@@ -753,10 +753,10 @@ class MainActivity : AppCompatActivity() {
             .setView(dlg.root)
             .create()
         // 下端ボタン：削除、リセット（一時停止中のみ）、キャンセル、保存
-        dlg.timerSaveBtn.text = Lang.t(this, if (existing != null) "保存する" else "追加する")
-        dlg.timerCancelBtn.text = Lang.t(this, "キャンセル")
-        dlg.timerDeleteBtn.text = Lang.t(this, "削除")
-        dlg.timerResetBtn.text = Lang.t(this, "リセット")
+        dlg.timerSaveBtn.text = Lang.s(this, if (existing != null) "保存する" else "追加する")
+        dlg.timerCancelBtn.text = Lang.s(this, "キャンセル")
+        dlg.timerDeleteBtn.text = Lang.s(this, "削除")
+        dlg.timerResetBtn.text = Lang.s(this, "リセット")
         if (existing != null) {
             dlg.timerDeleteBtn.visibility = android.view.View.VISIBLE
             dlg.timerDeleteBtn.setOnClickListener {
