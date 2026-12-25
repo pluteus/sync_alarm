@@ -2211,7 +2211,9 @@ async function clipWrite(text){
   memoClip = text; memoClipBy = deviceId;
   if(fb && user){
     const { fsM } = fb; const r = refs();
-    fsM.setDoc(r.memoDoc, { clip: text, clipBy: deviceId, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true }).catch(()=>{});
+    fsM.setDoc(r.memoDoc, { clip: text, clipBy: deviceId, updatedBy: deviceId, updatedAt: fsM.serverTimestamp() }, { merge: true })
+      .then(()=> ulog("メモ", "同期クリップボードへ書込: 「" + text.slice(0, 30) + "」"))
+      .catch((e)=> ulog("エラー", "同期クリップボード書込失敗: " + (e && e.message || e)));
   }
   try{ await navigator.clipboard.writeText(text); return; }catch(_){}
   const ta = document.createElement("textarea");
@@ -2234,8 +2236,19 @@ function memoCutLine(){
   if($("kbdOverlay").classList.contains("show")) syncOsInput(false);
 }
 async function memoPaste(){
-  // 他の端末でコピーした文字列（同期クリップボード）を優先し、無ければOSのクリップボードを使う
+  // 貼り付けの直前にサーバーから同期クリップボードを取り直す（受信漏れ対策）
+  if(fb && user){
+    try{
+      const { fsM } = fb; const r = refs();
+      const snap = await fsM.getDoc(r.memoDoc);
+      const d = snap.exists() ? snap.data() : null;
+      if(d && typeof d.clip === "string" && d.clip){
+        memoClip = d.clip; memoClipBy = d.clipBy || "";
+      }
+    }catch(e){ ulog("エラー", "同期クリップボード取得失敗: " + (e && e.message || e)); }
+  }
   let t = memoClip ? memoClip : await clipRead();
+  ulog("メモ", "貼り付け: " + (t ? ("「" + t.slice(0, 30) + "」") : "（空）"));
   if(t && t !== memoClip) clipWrite(t); // OS側でコピーした分も同期しておく
   if(t) kbdInsert(t);
   if($("kbdOverlay").classList.contains("show")) syncOsInput(false);
@@ -4357,7 +4370,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v69";
+const APP_VERSION = "v70";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
