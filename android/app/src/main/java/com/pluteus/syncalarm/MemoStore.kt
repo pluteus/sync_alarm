@@ -313,6 +313,7 @@ object MemoStore {
 
     /** 同期クリップボードへ書く（他の端末の貼り付けで使える）。 */
     fun writeClip(ctx: Context, s: String) {
+        LogStore.add("メモ", "同期クリップボードへ書込: 「" + s.take(30) + "」")
         clip = s
         clipBy = deviceId
         val uid = Repo.uid() ?: return

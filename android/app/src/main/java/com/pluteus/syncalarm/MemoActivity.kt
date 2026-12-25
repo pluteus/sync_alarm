@@ -468,7 +468,26 @@ class MemoActivity : AppCompatActivity() {
     }
 
     private fun pasteAtCaret() {
-        // 同期クリップボードを最優先する（同じ端末で画面を切り替えた場合も含む）
+        // 貼り付けの直前にサーバーから同期クリップボードを取り直す（受信漏れ対策）
+        val uid = Repo.uid()
+        val doc = if (uid != null) Repo.memoDoc(uid) else null
+        if (doc == null) { doPaste(); return }
+        doc.get(com.google.firebase.firestore.Source.SERVER)
+            .addOnSuccessListener { snap ->
+                val rc = snap.getString("clip")
+                if (!rc.isNullOrEmpty()) {
+                    MemoStore.clip = rc
+                    MemoStore.clipBy = snap.getString("clipBy") ?: ""
+                }
+                doPaste()
+            }
+            .addOnFailureListener { e ->
+                LogStore.add("エラー", "同期クリップボード取得失敗: " + e.message)
+                doPaste()
+            }
+    }
+
+    private fun doPaste() {
         val synced = if (MemoStore.clip.isNotEmpty()) MemoStore.clip else null
         val text = synced ?: run {
             val clip = clipboard().primaryClip ?: return
