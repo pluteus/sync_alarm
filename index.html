@@ -91,6 +91,10 @@
   #logList{flex:1;overflow-y:auto;margin:0 12px calc(12px + env(safe-area-inset-bottom));background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;user-select:text;-webkit-user-select:text}
   #logList *{user-select:text;-webkit-user-select:text}
   #storageList{flex:1;overflow-y:auto;margin:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  #storagePlayer{display:flex;align-items:center;gap:10px;margin:8px 12px calc(12px + env(safe-area-inset-bottom));background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+  #storagePlayerName{max-width:28%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+  #storageSeek{flex:1}
+  #storagePlayerTime{font-size:12px;color:var(--muted);white-space:nowrap}
   .storage-sec{font-size:14px;font-weight:700;margin:14px 0 6px;display:flex;align-items:center;gap:8px}
   .storage-sec:first-child{margin-top:0}
   .storage-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
@@ -522,6 +526,30 @@
   </div>
   <div id="storageList"></div>
   <p id="storageStatus"></p>
+  <div id="storagePlayer" style="display:none">
+    <button id="storagePauseBtn" class="iconbtn" title="一時停止／再生">⏸</button>
+    <span id="storagePlayerName"></span>
+    <input type="range" id="storageSeek" min="0" max="1000" value="0">
+    <span id="storagePlayerTime">0:00 / 0:00</span>
+  </div>
+</div>
+<!-- 再アップ先の端末選択 -->
+<div class="modal-overlay" id="reupModal">
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-label="アップロード先の端末">
+    <div class="modal-head">
+      <h2>アップロード先の端末</h2>
+      <button class="modal-close" id="closeReupModalBtn" aria-label="閉じる">✕</button>
+    </div>
+    <p class="sub">接続中の端末から、送りたい端末を選んでください（複数可）。選ばれた端末だけが自動で受け取ります。</p>
+    <div id="reupDeviceList"></div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
+      <input type="checkbox" id="reupWifiOnly" checked> Wi-Fi接続時のみアップロード／受信する
+    </label>
+    <div class="row" style="margin-top:16px">
+      <button id="reupCancelBtn" data-i18n>キャンセル</button>
+      <button class="primary" id="reupStartBtn">アップロード開始</button>
+    </div>
+  </div>
 </div>
 
 <!-- ホログラム表示オーバーレイ -->
@@ -999,10 +1027,16 @@ async function updateTrackHint(){
 }
 function stopSoundOnly(){ if(audioTimer){ clearInterval(audioTimer); audioTimer=null; } stopTrack(); }
 function startVibration(){
-  if(!navigator.vibrate) return;
-  stopVibration();
-  const v = ()=>navigator.vibrate([300,120,300,120,500]);
-  v(); vibTimer = setInterval(v, 1600);
+  if(!navigator.vibrate){ ulog("エラー", "バイブレーションAPI未対応"); return; }
+  if(vibTimer){ clearInterval(vibTimer); vibTimer = null; }
+  const v = ()=>{
+    try{
+      const ok = navigator.vibrate([400,150,400,150,600]);
+      if(!ok) ulog("エラー", "バイブレーションがブロックされました（タップ済み: " +
+        (navigator.userActivation ? navigator.userActivation.hasBeenActive : "不明") + "）");
+    }catch(e){ ulog("エラー", "バイブレーション失敗: " + (e && e.message || e)); }
+  };
+  v(); vibTimer = setInterval(v, 2000);
 }
 function stopVibration(){
   if(vibTimer){ clearInterval(vibTimer); vibTimer=null; }
@@ -1077,16 +1111,53 @@ function updateStorageHeadBtns(){
 /* ストレージ画面：ファイル名タップ時の動作（曲＝プレビュー再生のみ／モデル＝キャラ変更／モーション＝モーション変更） */
 let storagePreviewAudio = null, storagePreviewName = "";
 function stopStoragePreview(){
-  if(storagePreviewAudio){ try{ storagePreviewAudio.pause(); }catch(_){} storagePreviewAudio = null; }
+  if(storagePreviewAudio){ storagePlayerHide(storagePreviewAudio); try{ storagePreviewAudio.pause(); }catch(_){} storagePreviewAudio = null; }
   storagePreviewName = "";
 }
 /* ストレージ画面のBGM再生：チェックした曲（無ければ全曲）をランダムリピート再生する */
 let storageBgmAudio = null, storageBgmPlaying = false;
 function stopStorageBgm(){
   storageBgmPlaying = false;
-  if(storageBgmAudio){ try{ storageBgmAudio.pause(); }catch(_){} storageBgmAudio = null; }
+  if(storageBgmAudio){ storagePlayerHide(storageBgmAudio); try{ storageBgmAudio.pause(); }catch(_){} storageBgmAudio = null; }
   const b = $("storageBgmBtn"); if(b) b.textContent = "🎵 BGM再生";
 }
+
+/* ストレージ画面下端の再生バー（一時停止アイコン＋再生位置スライダー） */
+let storagePlayerAudio = null;
+function fmtPlayTime(s){
+  if(!isFinite(s) || s < 0) s = 0;
+  return Math.floor(s / 60) + ":" + pad(Math.floor(s % 60));
+}
+function storagePlayerShow(audio, name){
+  storagePlayerAudio = audio;
+  $("storagePlayer").style.display = "flex";
+  $("storagePlayerName").textContent = name || "";
+  $("storagePauseBtn").textContent = "⏸";
+  audio.addEventListener("timeupdate", ()=>{
+    if(storagePlayerAudio !== audio) return;
+    const d = audio.duration || 0;
+    if(d > 0 && document.activeElement !== $("storageSeek")){
+      $("storageSeek").value = String(Math.round(audio.currentTime / d * 1000));
+    }
+    $("storagePlayerTime").textContent = fmtPlayTime(audio.currentTime) + " / " + fmtPlayTime(d);
+  });
+  audio.addEventListener("pause", ()=>{ if(storagePlayerAudio === audio) $("storagePauseBtn").textContent = "▶"; });
+  audio.addEventListener("play", ()=>{ if(storagePlayerAudio === audio) $("storagePauseBtn").textContent = "⏸"; });
+}
+function storagePlayerHide(audio){
+  if(audio && storagePlayerAudio !== audio) return;
+  storagePlayerAudio = null;
+  $("storagePlayer").style.display = "none";
+}
+$("storagePauseBtn").addEventListener("click", ()=>{
+  const a = storagePlayerAudio;
+  if(!a) return;
+  if(a.paused) a.play().catch(()=>{}); else a.pause();
+});
+$("storageSeek").addEventListener("input", ()=>{
+  const a = storagePlayerAudio;
+  if(a && a.duration > 0) a.currentTime = Number($("storageSeek").value) / 1000 * a.duration;
+});
 async function storageBgmToggle(){
   const status = $("storageStatus");
   if(storageBgmPlaying){ stopStorageBgm(); status.textContent = "BGM再生を停止しました"; return; }
@@ -1106,6 +1177,7 @@ async function storageBgmToggle(){
       if(!res){ setTimeout(playNext, 300); return; }
       const u = URL.createObjectURL(await res.blob());
       storageBgmAudio = new Audio(u);
+      storagePlayerShow(storageBgmAudio, it.name);
       storageBgmAudio.addEventListener("ended", ()=>{ URL.revokeObjectURL(u); playNext(); });
       storageBgmAudio.addEventListener("error", ()=>{ URL.revokeObjectURL(u); setTimeout(playNext, 300); });
       await storageBgmAudio.play();
@@ -1139,7 +1211,8 @@ async function storageTapItem(skind, it){
       if(res){
         const u = URL.createObjectURL(await res.blob());
         storagePreviewAudio = new Audio(u);
-        storagePreviewAudio.addEventListener("ended", ()=>{ storagePreviewName = ""; });
+        storagePlayerShow(storagePreviewAudio, it.name);
+        storagePreviewAudio.addEventListener("ended", ()=>{ storagePreviewName = ""; storagePlayerHide(storagePreviewAudio); });
         await storagePreviewAudio.play();
       }
     }catch(_){}
@@ -1239,18 +1312,57 @@ async function renderStorage(){
   if(!any) $("storageStatus").textContent = "";
   updateStorageHeadBtns();
 }
-$("storageReupBtn").addEventListener("click", async ()=>{
+let reupSel = [];
+$("storageReupBtn").addEventListener("click", ()=>{
   const sel = [...storageSel].map(k=> storageItems.get(k)).filter(it=> it && it.local && it.kind);
   if(!sel.length){
     $("storageStatus").textContent = tx("再アップロードできるファイル（端末内の曲・モデル）が選択されていません。");
     return;
   }
-  for(const it of sel){
+  reupSel = sel;
+  const box = $("reupDeviceList");
+  box.innerHTML = "";
+  const now = nowSrv();
+  // 現在接続中（75秒以内にハートビートあり）の他の端末だけをリスト表示する
+  const others = devices.filter(d=>{
+    if(d.id === deviceId) return false;
+    const ms = d.lastSeen && d.lastSeen.toMillis ? d.lastSeen.toMillis() : 0;
+    return ms > 0 && now - ms < 75000;
+  });
+  if(!others.length){
+    box.innerHTML = '<p class="sub">現在接続中の他の端末がありません。送りたい端末で同期アラームを開いてから、もう一度試してください。</p>';
+  }
+  for(const d of others){
+    const lab = document.createElement("label");
+    lab.style.cssText = "display:flex;align-items:center;gap:8px;margin:8px 0";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = true; cb.dataset.deviceId = d.id;
+    const sp = document.createElement("span");
+    sp.textContent = (d.name || "（名前なし）") + "（接続中）";
+    lab.append(cb, sp);
+    box.appendChild(lab);
+  }
+  $("reupModal").classList.add("show");
+});
+function closeReupModal(){ $("reupModal").classList.remove("show"); }
+$("reupCancelBtn").addEventListener("click", closeReupModal);
+$("closeReupModalBtn").addEventListener("click", closeReupModal);
+$("reupModal").addEventListener("click", (e)=>{ if(e.target === $("reupModal")) closeReupModal(); });
+$("reupStartBtn").addEventListener("click", async ()=>{
+  const targets = [...$("reupDeviceList").querySelectorAll("input[type=checkbox]:checked")]
+    .map(cb=> cb.dataset.deviceId);
+  const wifiOnly = $("reupWifiOnly").checked;
+  closeReupModal();
+  if(!targets.length){
+    $("storageStatus").textContent = "アップロード先の端末が選ばれていません。";
+    return;
+  }
+  for(const it of reupSel){
     $("storageStatus").textContent = "「" + it.name + "」をアップロード中…";
-    const ok = await cloudUploadFile(it.kind, it.name);
+    const ok = await cloudUploadFile(it.kind, it.name, { targets, wifiOnly });
     if(!ok){ $("storageStatus").textContent = "「" + it.name + "」のアップロードに失敗しました"; return; }
   }
-  $("storageStatus").textContent = sel.length === 1 ? "「" + sel[0].name + "」をアップロードしました" : sel.length + (lang === "en" ? " files uploaded." : "件アップロードしました。");
+  $("storageStatus").textContent = reupSel.length + "件アップロードしました（宛先" + targets.length + "端末" + (wifiOnly ? "・Wi-Fi時のみ受信" : "") + "）。";
 });
 $("storageDelBtn").addEventListener("click", async ()=>{
   const sel = [...storageSel].map(k=> storageItems.get(k)).filter(Boolean);
@@ -2338,10 +2450,28 @@ function b64decode(b64){
 }
 const cloudUploading = {}; // fileKey -> アップロード中（重複防止）
 /* 指定した端末内ファイルを Firestore へ分割アップロードする */
-async function cloudUploadFile(kind, bare){
+function onWifi(){
+  const c = navigator.connection;
+  if(!c || !c.type || c.type === "unknown") return true; // 判定できない環境では止めない
+  return c.type === "wifi" || c.type === "ethernet";
+}
+function waitWifi(){
+  return new Promise((resolve)=>{
+    if(onWifi()){ resolve(); return; }
+    const c = navigator.connection;
+    const on = ()=>{ if(onWifi()){ c.removeEventListener("change", on); resolve(); } };
+    c.addEventListener("change", on);
+  });
+}
+async function cloudUploadFile(kind, bare, opts){
   if(!fb || !user) return false;
   const key = p2pFileKey(kind, bare);
   if(cloudUploading[key]) return false;
+  if(opts && opts.wifiOnly && !onWifi()){
+    p2pSetStatus(kind, "「" + bare + "」はWi-Fi接続待ちです（つながったら自動でアップロードします）");
+    ulog("転送", "「" + bare + "」はWi-Fi接続待ちです");
+    await waitWifi();
+  }
   cloudUploading[key] = true;
   try{
     const c = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
@@ -2354,6 +2484,13 @@ async function cloudUploadFile(kind, bare){
     const chunksCol = fsM.collection(db, "users", user.uid, "p2pFiles", key, "chunks");
     const uploadId = Date.now() + "_" + Math.floor(Math.random() * 1e6);
     const total = Math.max(1, Math.ceil(buf.byteLength / CHUNK_SIZE));
+    if(opts && (opts.targets || typeof opts.wifiOnly === "boolean")){
+      // 宛先指定は本体より先に登録簿へ反映し、対象外端末が旧データを拾わないようにする
+      const pre = { kind: kind, name: bare, from: deviceId, fromName: deviceName || "端末", at: Date.now() };
+      if(opts.targets) pre.targets = opts.targets;
+      if(typeof opts.wifiOnly === "boolean") pre.wifiOnly = opts.wifiOnly;
+      await fsM.setDoc(fileDoc, pre, { merge: true });
+    }
     p2pSetStatus(kind, "「" + bare + "」をアップロード中… 0%");
     for(let i = 0; i < total; i++){
       const part = buf.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
@@ -2361,7 +2498,10 @@ async function cloudUploadFile(kind, bare){
       p2pSetStatus(kind, "「" + bare + "」をアップロード中… " + Math.floor((i + 1) / total * 100) + "%");
     }
     // 分割が全部そろってから登録簿を更新する（途中状態を他端末が読まないように）
-    await fsM.setDoc(fileDoc, { chunks: total, chunkSize: CHUNK_SIZE, uploadId: uploadId, type: blob.type || "", size: buf.byteLength, uploadedAt: Date.now() }, { merge: true });
+    const regPatch = { chunks: total, chunkSize: CHUNK_SIZE, uploadId: uploadId, type: blob.type || "", size: buf.byteLength, uploadedAt: Date.now() };
+    if(opts && opts.targets) regPatch.targets = opts.targets;
+    if(opts && typeof opts.wifiOnly === "boolean") regPatch.wifiOnly = opts.wifiOnly;
+    await fsM.setDoc(fileDoc, regPatch, { merge: true });
     p2pSetStatus(kind, "「" + bare + "」をアップロードしました");
     return true;
   }catch(_){
@@ -2383,6 +2523,16 @@ async function cloudFetchFile(kind, selectionName){
       const { fsM, db } = fb;
       const snap = await fsM.getDoc(fsM.doc(db, "users", user.uid, "p2pFiles", key));
       const meta = snap.exists() ? snap.data() : null;
+      if(meta && Array.isArray(meta.targets) && meta.targets.length && !meta.targets.includes(deviceId)){
+        ulog("転送", "「" + bare + "」はこの端末宛てではないため受信しません");
+        return false;
+      }
+      if(meta && meta.wifiOnly && !onWifi()){
+        p2pSetStatus(kind, "「" + bare + "」はWi-Fi接続待ちです（つながったら自動で受信します）");
+        ulog("転送", "「" + bare + "」はWi-Fi接続待ちです");
+        waitWifi().then(()=> cloudFetchFile(kind, selectionName));
+        return false;
+      }
       if(!meta || !meta.chunks){
         p2pSetStatus(kind, "「" + bare + "」はまだアップロードされていません（終わると自動で受信します）");
         ulog("転送", "「" + bare + "」はアップロード待ちです（終わると自動で受信します）");
@@ -2520,8 +2670,8 @@ function startRing(kind, label, timeText, fromText){
   $("ringTime").textContent = timeText || fmtClock(nowSrv()).slice(0,5);
   $("ringLabel").textContent = label || "";
   $("ringFrom").textContent = fromText || "";
-  startSound();
-  startVibration();
+  startVibration(); // 音の準備で例外が出ても振動は止めない
+  try{ startSound(); }catch(e){ ulog("エラー", "鳴動音の開始失敗: " + (e && e.message || e)); }
 }
 function stopRingUI(){
   ringing = false; ringKind = null;
@@ -3333,6 +3483,7 @@ document.addEventListener("pointerdown", ()=>{
 }, { passive:true });
 $("testBtn").addEventListener("click", async ()=>{
   if(audioEnabled) ensureAudio();
+  startVibration();
   await writeState({ test:{ until: nowSrv()+15000, by: deviceName||"端末" } });
 });
 $("vibBtn").addEventListener("click", ()=>{
@@ -4370,7 +4521,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v70";
+const APP_VERSION = "v71";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
