@@ -1,6 +1,8 @@
 package com.pluteus.syncalarm
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +14,7 @@ import com.google.firebase.firestore.SetOptions
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -51,6 +54,25 @@ object CloudFiles {
     private fun fs(): FirebaseFirestore = FirebaseFirestore.getInstance()
 
     private fun fileKey(kind: String, bare: String): String = kind + "_" + bare.replace("/", "_")
+
+    /** Wi-Fi（または有線LAN）接続中か。モバイル回線では false。 */
+    private fun isOnWifi(ctx: Context): Boolean {
+        return try {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Wi-Fiにつながるまで待つ（つながったら自動で続行する）。 */
+    private suspend fun waitWifi(ctx: Context, bare: String, action: String) {
+        if (isOnWifi(ctx)) return
+        status("「" + bare + "」はWi-Fi接続待ちです（つながったら自動で" + action + "します）")
+        while (!isOnWifi(ctx)) delay(3000)
+    }
 
     /**
      * 端末内の曲を取り込む：アプリ内へコピーし、登録簿へ記録し、クラウドへ分割アップロードする。
@@ -92,17 +114,40 @@ object CloudFiles {
         return bare
     }
 
-    /** この端末にある端末内ファイルをクラウドへ分割アップロードする。 */
-    private suspend fun uploadInternal(ctx: Context, bare: String) {
+    /**
+     * この端末にある端末内ファイルをクラウドへ分割アップロードする。
+     * targets を指定すると、その端末だけが自動受信する。wifiOnly のときは
+     * 送信側もWi-Fi接続まで待ち、受信側もWi-Fi接続時にだけ受け取る。
+     */
+    private suspend fun uploadInternal(
+        ctx: Context,
+        bare: String,
+        targets: List<String>? = null,
+        wifiOnly: Boolean? = null
+    ) {
         val f = Bgm.file(ctx, "local:$bare")
         if (!f.exists()) return
         val uid = Repo.uid() ?: return
         synchronized(uploading) { if (!uploading.add(bare)) return }
         try {
+            if (wifiOnly == true) waitWifi(ctx, bare, "アップロード")
             val bytes = f.readBytes()
             val key = fileKey(KIND_BGM, bare)
             val fileDoc = fs().collection("users").document(uid).collection("p2pFiles").document(key)
             val chunksCol = fileDoc.collection("chunks")
+            if (targets != null || wifiOnly != null) {
+                // 宛先指定は本体より先に登録簿へ反映し、対象外端末が旧データを拾わないようにする
+                val pre = mutableMapOf<String, Any>(
+                    "kind" to KIND_BGM,
+                    "name" to bare,
+                    "from" to Prefs.deviceId(ctx),
+                    "fromName" to Prefs.deviceName(ctx),
+                    "at" to System.currentTimeMillis()
+                )
+                if (targets != null) pre["targets"] = targets
+                if (wifiOnly != null) pre["wifiOnly"] = wifiOnly
+                fileDoc.set(pre, SetOptions.merge()).await()
+            }
             val uploadId = System.currentTimeMillis().toString() + "_" + (Math.random() * 1e6).toInt()
             val total = maxOf(1, (bytes.size + CHUNK_SIZE - 1) / CHUNK_SIZE)
             status("「" + bare + "」をアップロード中… 0%")
@@ -114,17 +159,17 @@ object CloudFiles {
                 status("「" + bare + "」をアップロード中… " + ((i + 1) * 100 / total) + "%")
             }
             // 分割が全部そろってから登録簿を更新する（途中状態を他端末が読まないように）
-            fileDoc.set(
-                mapOf(
-                    "chunks" to total,
-                    "chunkSize" to CHUNK_SIZE,
-                    "uploadId" to uploadId,
-                    "type" to "",
-                    "size" to bytes.size.toLong(),
-                    "uploadedAt" to System.currentTimeMillis()
-                ),
-                SetOptions.merge()
-            ).await()
+            val reg = mutableMapOf<String, Any>(
+                "chunks" to total,
+                "chunkSize" to CHUNK_SIZE,
+                "uploadId" to uploadId,
+                "type" to "",
+                "size" to bytes.size.toLong(),
+                "uploadedAt" to System.currentTimeMillis()
+            )
+            if (targets != null) reg["targets"] = targets
+            if (wifiOnly != null) reg["wifiOnly"] = wifiOnly
+            fileDoc.set(reg, SetOptions.merge()).await()
             status("「" + bare + "」をアップロードしました")
         } catch (e: Exception) {
             status("「" + bare + "」のアップロードに失敗しました")
@@ -134,9 +179,9 @@ object CloudFiles {
     }
 
     /** 端末内ファイルをクラウドから復元する（既にあれば何もしない）。 */
-    /** ストレージ画面からの手動再アップロード。 */
-    fun reupload(ctx: Context, bare: String) {
-        scope.launch { uploadInternal(ctx, bare) }
+    /** ストレージ画面からの手動再アップロード（宛先端末とWi-Fi条件を指定）。 */
+    fun reupload(ctx: Context, bare: String, targets: List<String>, wifiOnly: Boolean) {
+        scope.launch { uploadInternal(ctx, bare, targets, wifiOnly) }
     }
 
     fun downloadBgm(ctx: Context, bare: String, onDone: (Boolean) -> Unit = {}) {
@@ -156,6 +201,11 @@ object CloudFiles {
         val fileDoc = fs().collection("users").document(uid).collection("p2pFiles").document(key)
         try {
             val meta = fileDoc.get().await()
+            val targets = (meta.get("targets") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            if (targets.isNotEmpty() && !targets.contains(Prefs.deviceId(ctx))) {
+                status("「" + bare + "」はこの端末宛てではないため受信しません")
+                return false
+            }
             val chunks = meta.getLong("chunks")?.toInt()
             if (chunks == null) {
                 status("「" + bare + "」はまだアップロードされていません（終わると自動で受信します）")
@@ -163,6 +213,7 @@ object CloudFiles {
                 watchRegistry(ctx, bare)
                 return false
             }
+            if (meta.getBoolean("wifiOnly") == true) waitWifi(ctx, bare, "受信")
             val uploadId = meta.getString("uploadId") ?: ""
             status("「" + bare + "」をダウンロード中… 0%")
             val chunksCol = fileDoc.collection("chunks")
@@ -201,8 +252,13 @@ object CloudFiles {
         val reg = fs().collection("users").document(uid).collection("p2pFiles").document(key)
             .addSnapshotListener { snap, _ ->
                 if (snap?.getLong("chunks") != null) {
+                    val targets = (snap.get("targets") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
                     unwatch(bare)
-                    downloadBgm(ctx, bare)
+                    if (targets.isEmpty() || targets.contains(Prefs.deviceId(ctx))) {
+                        downloadBgm(ctx, bare)
+                    } else {
+                        LogStore.add("転送", "「" + bare + "」はこの端末宛てではないため受信しません")
+                    }
                 }
             }
         synchronized(watchers) { watchers[key] = reg }
@@ -230,7 +286,8 @@ object CloudFiles {
                     val chunks = meta.getLong("chunks")
                     val size = meta.getLong("size")
                     if (chunks == null || (size != null && size != f.length())) {
-                        uploadInternal(ctx, bare)
+                        val targets = (meta.get("targets") as? List<*>)?.mapNotNull { it as? String }
+                        uploadInternal(ctx, bare, targets, meta.getBoolean("wifiOnly"))
                     }
                 } catch (e: Exception) { }
             }

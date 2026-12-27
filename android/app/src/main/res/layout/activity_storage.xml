@@ -80,4 +80,58 @@
         android:layout_marginTop="8dp"
         android:textColor="@color/muted"
         android:textSize="12.5sp" />
+
+    <!-- BGMプレビュー／連続ランダム再生中の下端プレイヤーバー -->
+    <LinearLayout
+        android:id="@+id/storagePlayer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/card_bg"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/storagePauseBtn"
+                android:layout_width="48dp"
+                android:layout_height="44dp"
+                android:contentDescription="一時停止／再生"
+                android:text="⏸"
+                android:textSize="17sp" />
+
+            <TextView
+                android:id="@+id/storagePlayerName"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/storagePlayerTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="0:00 / 0:00"
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <SeekBar
+            android:id="@+id/storageSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="1000"
+            android:progress="0" />
+    </LinearLayout>
 </LinearLayout>

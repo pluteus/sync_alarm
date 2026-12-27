@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -66,6 +67,8 @@ class RingService : Service() {
     private var kind: String = "alarm"
     private var startedAtMs: Long = 0
     private var confirmedRinging = false
+    private var lastSoundEnabled: Boolean? = null
+    private var vibrateErrorLogged = false
 
     private val vibLoop = object : Runnable {
         override fun run() {
@@ -88,6 +91,8 @@ class RingService : Service() {
         startedAtMs = System.currentTimeMillis()
         isRinging = true
         confirmedRinging = false
+        lastSoundEnabled = null
+        vibrateErrorLogged = false
 
         startForeground(NOTIF_ID, buildNotification())
         acquireWakeLock()
@@ -305,13 +310,30 @@ class RingService : Service() {
     private fun pulseVibration() {
         try {
             val v = vibrator ?: return
+            if (!v.hasVibrator()) return
             val pattern = longArrayOf(0, 300, 120, 300, 120, 500)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                val amplitudes = intArrayOf(0, 255, 0, 255, 0, 255)
+                val effect = VibrationEffect.createWaveform(pattern, amplitudes, -1)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    // アラーム用途として鳴らす（通知用バイブの抑制設定に引きずられないように）
+                    val attrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_ALARM)
+                        .build()
+                    v.vibrate(effect, attrs)
+                } else {
+                    v.vibrate(effect)
+                }
             } else {
                 @Suppress("DEPRECATION") v.vibrate(pattern, -1)
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) {
+            if (!vibrateErrorLogged) {
+                vibrateErrorLogged = true
+                LogStore.init(this)
+                LogStore.add("エラー", "バイブレーション開始に失敗しました: " + (e.message ?: e.javaClass.simpleName))
+            }
+        }
     }
 
     private fun stopVibration() {
@@ -329,12 +351,16 @@ class RingService : Service() {
      */
     private fun watchState() {
         val uid = Repo.uid() ?: return
-        // 音楽鳴動中にいずれかの端末で音OFFにされたら鳴動を停止する
+        // 音楽鳴動中にいずれかの端末で音ON→OFFへ切り替えられたら鳴動を停止する。
+        // ただし最初から音OFF（テスト振動／振動のみのアラーム）の初期スナップショットで
+        // 即停止してはいけない。初回は現在値を記録するだけにして、遷移だけに反応する。
         settingsReg?.remove()
         settingsReg = Repo.settingsDoc(uid)?.addSnapshotListener { snap, _ ->
-            if (snap != null && snap.exists() && snap.getBoolean("soundEnabled") == false) {
-                stopRinging()
-            }
+            if (snap == null || !snap.exists()) return@addSnapshotListener
+            val enabled = snap.getBoolean("soundEnabled") ?: return@addSnapshotListener
+            val prev = lastSoundEnabled
+            lastSoundEnabled = enabled
+            if (prev == true && !enabled) stopRinging()
         }
         val doc = Repo.stateDoc(uid) ?: return
         stateReg?.remove()

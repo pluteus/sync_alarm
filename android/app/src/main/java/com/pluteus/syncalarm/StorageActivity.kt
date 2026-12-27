@@ -4,11 +4,15 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.media.MediaPlayer
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.CheckBox
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -47,9 +51,12 @@ class StorageActivity : AppCompatActivity() {
         // ✕で画面を閉じてもBGM再生を続けるため、再生状態はアクティビティより長生きさせる
         private var previewPlayer: MediaPlayer? = null
         private var previewingName: String = ""
+        private var previewPaused = false
         private var playlistPlayer: MediaPlayer? = null
         private var playlist: List<Item> = emptyList()
         private var playlistPlaying = false
+        private var playlistPaused = false
+        private var playlistCurrentName: String = ""
         private var playlistFails = 0
 
         /** 再生状態が変わったときに画面側へ知らせる（表示中のときだけ設定される）。 */
@@ -57,16 +64,51 @@ class StorageActivity : AppCompatActivity() {
 
         private fun isPlaylistPlaying(): Boolean = playlistPlaying
         private fun previewing(): String = previewingName
+        private fun currentPlayer(): MediaPlayer? = previewPlayer ?: playlistPlayer
+        private fun currentPlayerName(): String =
+            if (previewPlayer != null) previewingName else playlistCurrentName
+
+        /** 下端バーの一時停止／再生。戻り値：true=一時停止した、false=再生した／対象なし */
+        private fun togglePlayerPause(): Boolean {
+            val mp = currentPlayer() ?: return false
+            return try {
+                if (mp.isPlaying) {
+                    mp.pause()
+                    if (previewPlayer != null) previewPaused = true else playlistPaused = true
+                    onPlaylistUi?.invoke()
+                    true
+                } else {
+                    mp.start()
+                    if (previewPlayer != null) previewPaused = false else playlistPaused = false
+                    onPlaylistUi?.invoke()
+                    false
+                }
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        private fun seekPlayer(progress: Int) {
+            val mp = currentPlayer() ?: return
+            try {
+                val dur = mp.duration
+                if (dur > 0) mp.seekTo((dur.toLong() * progress.coerceIn(0, 1000) / 1000L).toInt())
+            } catch (e: Exception) { }
+        }
 
         private fun stopPreview() {
             try { previewPlayer?.stop() } catch (e: Exception) { }
             try { previewPlayer?.release() } catch (e: Exception) { }
             previewPlayer = null
             previewingName = ""
+            previewPaused = false
+            onPlaylistUi?.invoke()
         }
 
         private fun stopPlaylist() {
             playlistPlaying = false
+            playlistPaused = false
+            playlistCurrentName = ""
             releasePlaylistPlayer()
             onPlaylistUi?.invoke()
         }
@@ -81,6 +123,7 @@ class StorageActivity : AppCompatActivity() {
             stopPreview()
             playlist = list
             playlistPlaying = true
+            playlistPaused = false
             playlistFails = 0
             playNextBgm()
         }
@@ -101,7 +144,10 @@ class StorageActivity : AppCompatActivity() {
                 mp.prepare()
                 mp.start()
                 playlistPlayer = mp
+                playlistCurrentName = item.name
+                playlistPaused = false
                 playlistFails = 0
+                onPlaylistUi?.invoke()
             } catch (e: Exception) {
                 playlistFails++
                 if (playlistFails <= playlist.size) playNextBgm() else stopPlaylist()
@@ -124,6 +170,8 @@ class StorageActivity : AppCompatActivity() {
                 mp.start()
                 previewPlayer = mp
                 previewingName = item.name
+                previewPaused = false
+                onPlaylistUi?.invoke()
                 1
             } catch (e: Exception) {
                 -1
@@ -131,9 +179,54 @@ class StorageActivity : AppCompatActivity() {
         }
     }
 
+    private val playerHandler = Handler(Looper.getMainLooper())
+    private var seekDragging = false
+    private var playerTickPosted = false
+    private val playerTick = object : Runnable {
+        override fun run() {
+            playerTickPosted = false
+            syncPlayerUi()
+        }
+    }
+
     override fun onDestroy() {
+        playerHandler.removeCallbacks(playerTick)
+        playerTickPosted = false
         onPlaylistUi = null // 再生自体は止めない（✕で閉じても続ける）
         super.onDestroy()
+    }
+
+    private fun fmtPlayTime(ms: Int): String {
+        val sec = (ms.coerceAtLeast(0) / 1000)
+        return (sec / 60).toString() + ":" + (sec % 60).toString().padStart(2, '0')
+    }
+
+    /** 下端プレイヤーバー（プレビュー／連続ランダム再生中だけ表示）を現在位置へ合わせる。 */
+    private fun syncPlayerUi() {
+        if (!::binding.isInitialized) return
+        val mp = currentPlayer()
+        if (mp == null) {
+            binding.storagePlayer.visibility = View.GONE
+            playerHandler.removeCallbacks(playerTick)
+            playerTickPosted = false
+            return
+        }
+        binding.storagePlayer.visibility = View.VISIBLE
+        binding.storagePlayerName.text = currentPlayerName()
+        val playing = try { mp.isPlaying } catch (e: Exception) { false }
+        binding.storagePauseBtn.text = if (playing) "⏸" else "▶"
+        val dur = try { mp.duration } catch (e: Exception) { 0 }
+        val pos = try { mp.currentPosition } catch (e: Exception) { 0 }
+        if (!seekDragging) {
+            binding.storageSeek.progress = if (dur > 0) {
+                (pos.toLong() * 1000L / dur.toLong()).toInt().coerceIn(0, 1000)
+            } else 0
+        }
+        binding.storagePlayerTime.text = fmtPlayTime(pos) + " / " + fmtPlayTime(dur)
+        if (!playerTickPosted) {
+            playerTickPosted = true
+            playerHandler.postDelayed(playerTick, 500)
+        }
     }
 
     private fun syncBgmUi() {
@@ -143,6 +236,8 @@ class StorageActivity : AppCompatActivity() {
     private fun toggleBgmPlay() {
         if (isPlaylistPlaying()) {
             stopPlaylist()
+            syncBgmUi()
+            syncPlayerUi()
             binding.storageStatus.text = "BGM再生を停止しました"
             return
         }
@@ -154,6 +249,7 @@ class StorageActivity : AppCompatActivity() {
         }
         startPlaylist(list)
         syncBgmUi()
+        syncPlayerUi()
         binding.storageStatus.text = "BGMをランダム再生中（" + list.size + "曲）… もう一度押すと停止します"
     }
 
@@ -163,6 +259,8 @@ class StorageActivity : AppCompatActivity() {
             0 -> binding.storageStatus.text = "プレビューを停止しました: " + item.name
             else -> binding.storageStatus.text = "プレビュー再生に失敗しました: " + item.name
         }
+        syncBgmUi()
+        syncPlayerUi()
     }
 
     /** ファイル名タップ：曲＝プレビュー再生のみ（鳴動曲には設定しない）／モデル＝キャラ変更／モーション＝モーション変更 */
@@ -251,9 +349,25 @@ class StorageActivity : AppCompatActivity() {
         binding.storageBgmBtn.setOnClickListener { toggleBgmPlay() }
         binding.storageReupBtn.setOnClickListener { reuploadSelected() }
         binding.storageDelBtn.setOnClickListener { deleteSelected() }
-        onPlaylistUi = { syncBgmUi() }
+        binding.storagePauseBtn.setOnClickListener {
+            togglePlayerPause()
+            syncPlayerUi()
+        }
+        binding.storageSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) seekPlayer(progress)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) { seekDragging = true }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                seekDragging = false
+                syncPlayerUi()
+            }
+        })
+        onPlaylistUi = { syncBgmUi(); syncPlayerUi() }
         syncBgmUi()
+        syncPlayerUi()
         if (isPlaylistPlaying()) binding.storageStatus.text = "BGMをランダム再生中… もう一度押すと停止します"
+        else if (previewing().isNotEmpty()) binding.storageStatus.text = "プレビュー再生中（もう一度タップで停止）: " + previewing()
         render()
     }
 
@@ -271,20 +385,90 @@ class StorageActivity : AppCompatActivity() {
         binding.storageReupBtn.isEnabled = sel.any { it.reuploadable }
     }
 
+    /**
+     * 再アップ：現在接続中の他の端末をリスト表示し、アップロード先を複数選べる。
+     * Wi-Fi接続時のみ（既定オン）にすると、送信も受信もWi-Fi接続時に行われる。
+     */
     private fun reuploadSelected() {
         val sel = items.filter { selected.contains(keyOf(it.kind, it.name)) && it.reuploadable }
         if (sel.isEmpty()) {
             binding.storageStatus.text = "再アップロードできるファイル（端末内の曲）が選択されていません。"
             return
         }
-        for (it in sel) {
-            binding.storageStatus.text = "「" + it.name + "」をアップロード中…"
-            CloudFiles.reupload(this, it.name)
+        val uid = Repo.uid()
+        if (uid == null) {
+            binding.storageStatus.text = "ログインしていないためアップロードできません。"
+            return
         }
-        binding.storageStatus.text = if (sel.size == 1) {
-            "「" + sel[0].name + "」をアップロード中…"
-        } else {
-            sel.size.toString() + "件をアップロード中…"
+        binding.storageStatus.text = "接続中の端末を確認中…"
+        lifecycleScope.launch {
+            val devices = try {
+                val snap = Repo.devicesCol(uid)?.get()?.await()
+                val now = TimeSync.now(this@StorageActivity)
+                snap?.documents.orEmpty()
+                    .filter { it.id != Prefs.deviceId(this@StorageActivity) }
+                    .map { d ->
+                        val last = d.getTimestamp("lastSeen")?.toDate()?.time ?: 0L
+                        Triple(d.id, d.getString("name") ?: "（名前なし）", last)
+                    }
+                    .filter { it.third > 0 && now - it.third < 75000 }
+                    .sortedBy { it.second }
+            } catch (e: Exception) {
+                binding.storageStatus.text = "接続中の端末を取得できませんでした。"
+                return@launch
+            }
+            if (devices.isEmpty()) {
+                binding.storageStatus.text = "接続中の他の端末がありません。"
+                AlertDialog.Builder(this@StorageActivity)
+                    .setTitle("アップロード先の端末")
+                    .setMessage("現在接続中の他の端末がありません。送りたい端末で同期アラームを開いてから、もう一度試してください。")
+                    .setPositiveButton("OK", null)
+                    .show()
+                return@launch
+            }
+            val box = LinearLayout(this@StorageActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), dp(4))
+            }
+            box.addView(TextView(this@StorageActivity).apply {
+                text = "現在接続中の端末から、送りたい端末を選んでください（複数可）。選ばれた端末だけが自動で受け取ります。"
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(this@StorageActivity, R.color.muted))
+            })
+            val checks = devices.map { (id, name, _) ->
+                CheckBox(this@StorageActivity).apply {
+                    text = name + "（接続中）"
+                    isChecked = true
+                    tag = id
+                }.also { box.addView(it) }
+            }
+            val wifiCheck = CheckBox(this@StorageActivity).apply {
+                text = "Wi-Fi接続時のみアップロード／受信する"
+                isChecked = true
+            }
+            box.addView(wifiCheck)
+            val scroll = ScrollView(this@StorageActivity).apply { addView(box) }
+            val dialog = AlertDialog.Builder(this@StorageActivity)
+                .setTitle("アップロード先の端末")
+                .setView(scroll)
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("アップロード開始", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val targets = checks.filter { it.isChecked }.map { it.tag as String }
+                    if (targets.isEmpty()) {
+                        binding.storageStatus.text = "アップロード先の端末が選ばれていません。"
+                        return@setOnClickListener
+                    }
+                    val wifiOnly = wifiCheck.isChecked
+                    for (it in sel) CloudFiles.reupload(this@StorageActivity, it.name, targets, wifiOnly)
+                    binding.storageStatus.text = sel.size.toString() + "件をアップロード中…（宛先" +
+                        targets.size + "端末" + (if (wifiOnly) "・Wi-Fi接続時のみ" else "") + "）"
+                    dialog.dismiss()
+                }
+            }
+            dialog.show()
         }
     }
 
