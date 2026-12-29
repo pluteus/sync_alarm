@@ -161,8 +161,10 @@ object MemoStore {
 
     fun setLocal(ctx: Context, newText: String, newCaret: Int) {
         // 行の挿入・削除があったら $参照の行番号を自動修正する（数式メモ帳と同じ）
-        text = MemoCalc.fixRefs(text, newText)
-        caret = newCaret.coerceIn(0, text.length)
+        // 連続した行参照・数値＋行参照には表示テキスト自体に + を補う（$1$2 → $1 + $2）
+        val fixed = MemoCalc.fixImplicitPlus(MemoCalc.fixRefs(text, newText), newCaret)
+        text = fixed.first
+        caret = fixed.second.coerceIn(0, text.length)
         selStart = caret; selEnd = caret // 編集したら選択は解除
         lastLocalCaretAt = System.currentTimeMillis()
         persist(ctx)
