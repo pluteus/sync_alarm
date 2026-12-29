@@ -1500,10 +1500,60 @@ function memoFixRefs(oldText, newText){
   });
   return result.join("\n");
 }
+/* 暗黙加算のテキスト変換（数式メモ帳と同じ：$1$2 → $1 + $2、100$1 → 100 + $1）。
+   数値・閉じカッコ・%・行参照の直後に行参照が続いたら + を補う。
+   コメント行・#以降・sum()/avg() の中は変換しない。キャレットは挿入分だけずらす。
+   編集した端末側（memoSetLocal）でのみ適用し、リモート受信には適用しない。 */
+function memoFixImplicitPlus(text, caret){
+  if(!text.includes("$") && !/S\d/i.test(text)) return { text, caret };
+  let shift = 0;
+  const outLines = [];
+  let lineStart = 0;
+  for(const line of text.split("\n")){
+    const hashIdx = line.indexOf("#");
+    const body = hashIdx === -1 ? line : line.slice(0, hashIdx);
+    const rest = hashIdx === -1 ? "" : line.slice(hashIdx);
+    let newBody = body;
+    if(body && !memoIsCommentLike(body.trim())){
+      // sum()/avg() の中は触らないよう分割して処理する
+      const parts = body.split(/(\b(?:sum|avg)\([^)]*\))/gi);
+      let rebuilt = "", partPos = 0, prevWasSum = false;
+      for(const part of parts){
+        if(/^\b(?:sum|avg)\(/i.test(part)){
+          rebuilt += part;
+          prevWasSum = true;
+        }else{
+          // sum()/avg() の直後に行参照が続く場合（sum($1,$2)$1）も補う
+          let seg = part;
+          if(prevWasSum){
+            seg = seg.replace(/^\s*(?=\$\d|S\d)/i, (spaces)=>{
+              const spanStart = lineStart + partPos;
+              if(spanStart < caret) shift += 3 - spaces.length;
+              return " + ";
+            });
+          }
+          prevWasSum = false;
+          rebuilt += seg.replace(/(\d|\)|%|\$\d+|S\d+)\s*(?=\$\d|S\d)/gi,
+            (match, left, offset)=>{
+              const spanStart = lineStart + partPos + offset + left.length;
+              if(spanStart < caret) shift += 3 - (match.length - left.length);
+              return left + " + ";
+            });
+        }
+        partPos += part.length;
+      }
+      newBody = rebuilt;
+    }
+    outLines.push(newBody + rest);
+    lineStart += line.length + 1;
+  }
+  return { text: outLines.join("\n"), caret: caret + shift };
+}
 function memoSetLocal(newText, newCaret){
   newText = memoFixRefs(memoStr, newText);
-  memoStr = newText;
-  memoCaretPos = Math.max(0, Math.min(newCaret, memoStr.length));
+  const fixed = memoFixImplicitPlus(newText, newCaret);
+  memoStr = fixed.text;
+  memoCaretPos = Math.max(0, Math.min(fixed.caret, memoStr.length));
   memoSelStart = memoCaretPos; memoSelEnd = memoCaretPos; // 編集したら選択は解除
   memoLastLocalCaretAt = Date.now();
   memoSaveLocal();
@@ -1686,6 +1736,9 @@ function memoEvaluate(lines){
       expr = expr.replace(/\bsum\(S(\d+),S(\d+)\)/gi, range("sum"));
       expr = expr.replace(/\bavg\(\$(\d+),\$(\d+)\)/gi, range("avg"));
       expr = expr.replace(/\bavg\(S(\d+),S(\d+)\)/gi, range("avg"));
+      // 暗黙の加算：数値・行参照・閉じカッコ・% の直後に行参照が続いたら + を補う
+      // （未変換のまま届いた $1$2 や 100$1 も計算できるように。数式メモ帳と同じ）
+      expr = expr.replace(/(\d|\)|%|\$\d+|S\d+)\s*(?=\$\d|S\d)/gi, "$1+");
       expr = expr.replace(/\$(\d+)/g, (_, n)=>{ const r = res[+n - 1]; return r && r.type === "number" ? String(r.value) : "NaN"; });
       expr = expr.replace(/S(\d+)/gi, (_, n)=>{ const r = res[+n - 1]; return r && r.type === "number" ? String(r.value) : "NaN"; });
       const val = memoEvalExpr(expr);
@@ -4615,7 +4668,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v72";
+const APP_VERSION = "v73";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
