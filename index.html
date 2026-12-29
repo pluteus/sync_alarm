@@ -99,7 +99,7 @@
   .storage-sec:first-child{margin-top:0}
   .storage-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
   .storage-row .sname{flex:1;min-width:0;font-size:13.5px;word-break:break-all}
-  .storage-row .sname-wrap{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .storage-row .sname-wrap{flex:1;min-width:0;padding-left:1em;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .storage-row .sname-wrap::-webkit-scrollbar{display:none}
   .storage-row .sname-wrap .sname{flex:none;white-space:nowrap;word-break:normal}
   .storage-row .scheck{flex:none;width:20px;height:20px;accent-color:var(--accent)}
@@ -464,10 +464,10 @@
     <label data-i18n>ラベル（任意）</label>
     <input id="timerLabel" placeholder="例：カップ麺">
     <div class="row" style="margin-top:16px">
-      <button id="timerDeleteBtn" style="display:none;color:var(--danger)" data-i18n>削除</button>
-      <button id="timerResetBtn" style="display:none" data-i18n>リセット</button>
+      <button id="timerDeleteBtn" style="display:none;color:var(--danger)" title="削除" aria-label="削除">🗑️</button>
       <button id="timerCancelBtn" data-i18n>キャンセル</button>
-      <button class="primary" id="timerSaveBtn">スタート</button>
+      <button id="timerSaveBtn" title="保存" aria-label="保存">💾</button>
+      <button class="primary" id="timerSaveStartBtn" title="保存してスタート" aria-label="保存してスタート">💾▶️</button>
     </div>
   </div>
 </div>
@@ -540,7 +540,7 @@
       <h2>アップロード先の端末</h2>
       <button class="modal-close" id="closeReupModalBtn" aria-label="閉じる">✕</button>
     </div>
-    <p class="sub">接続中の端末から、送りたい端末を選んでください（複数可）。選ばれた端末だけが自動で受け取ります。</p>
+    <p class="sub">送りたい端末を選んでください（複数可、オフラインの端末も選べます）。選ばれた端末だけが自動で受け取り、オフラインの端末はオンラインになった時点で受信を開始します。</p>
     <div id="reupDeviceList"></div>
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
       <input type="checkbox" id="reupWifiOnly" checked> Wi-Fi接続時のみアップロード／受信する
@@ -710,7 +710,7 @@ let state = null;       // state/current
 let devices = [];
 let offsetMs = 0;       // サーバー時刻 - 端末時刻
 let audioCtx = null, audioTimer = null, vibTimer = null;
-let ringing = false, ringKind = null; // 'alarm' | 'test'
+let ringing = false, ringKind = null; // 'alarm' | 'timer' | 'loc' | 'test'（loc=位置アラーム、振動のみ）
 let wakeLock = null;
 let audioEnabled = localStorage.getItem(LS.audio) !== "0"; // デフォルトON
 let wakeEnabled = localStorage.getItem(LS.wake) !== "0";   // デフォルトON
@@ -837,15 +837,11 @@ function syncTimerDigits(){
 }
 function openTimerModal(timer){
   fillTimerSelects();
-  $("timerDeleteBtn").style.display = timer ? "" : "none"; // 削除は編集画面の中だけに出す
-  // リセットは一時停止中のときだけ出す（開始待ちに戻して設定時間から数え直せるようにする）
-  $("timerResetBtn").style.display =
-    (timer && Number(timer.pausedMs) > 0 && !(Number(timer.endsAtMs) > nowSrv())) ? "" : "none";
+  $("timerDeleteBtn").style.display = timer ? "" : "none"; // 🗑️削除は編集画面の中だけに出す
   if(timer){
     // 編集：そのタイマーの設定時間とラベルを引き継ぐ（保存すると保存時点から数え直す）
     editingTimerId = timer.id;
     $("timerModalTitle").textContent = tx("タイマーを編集");
-    $("timerSaveBtn").textContent = tx("保存する");
     let total = Number(timer.durationMs) || ((Number(timer.hours)||0)*3600000 + (Number(timer.minutes)||0)*60000);
     // 開始中・一時停止中のタイマーを編集するときは、現在の残り時間をデフォルトにする（分単位に切り上げ）
     if(Number(timer.endsAtMs) > nowSrv()) total = Math.ceil((Number(timer.endsAtMs) - nowSrv()) / 60000) * 60000;
@@ -857,7 +853,6 @@ function openTimerModal(timer){
     // 追加：デフォルトは前回設定した時間（全端末で共有）
     editingTimerId = null;
     $("timerModalTitle").textContent = tx("タイマーを追加");
-    $("timerSaveBtn").textContent = tx("スタート");
     $("timerHours").value = String(lastTimerH);
     $("timerMinutes").value = String(lastTimerM);
     $("timerLabel").value = "";
@@ -1323,22 +1318,22 @@ $("storageReupBtn").addEventListener("click", ()=>{
   const box = $("reupDeviceList");
   box.innerHTML = "";
   const now = nowSrv();
-  // 現在接続中（75秒以内にハートビートあり）の他の端末だけをリスト表示する
-  const others = devices.filter(d=>{
-    if(d.id === deviceId) return false;
+  // 他の端末はオフラインも含めて全部リスト表示する（接続中を先に）。
+  // オフラインの端末は、オンラインになった時点で自動受信を開始する。
+  const others = devices.filter(d=> d.id !== deviceId).map(d=>{
     const ms = d.lastSeen && d.lastSeen.toMillis ? d.lastSeen.toMillis() : 0;
-    return ms > 0 && now - ms < 75000;
-  });
+    return { d, ms, online: ms > 0 && now - ms < 75000 };
+  }).sort((a,b)=> (b.online - a.online) || String(a.d.name||"").localeCompare(String(b.d.name||"")));
   if(!others.length){
-    box.innerHTML = '<p class="sub">現在接続中の他の端末がありません。送りたい端末で同期アラームを開いてから、もう一度試してください。</p>';
+    box.innerHTML = '<p class="sub">他の端末がまだ登録されていません。送りたい端末で一度同期アラームを開いてから、もう一度試してください。</p>';
   }
-  for(const d of others){
+  for(const { d, ms, online } of others){
     const lab = document.createElement("label");
     lab.style.cssText = "display:flex;align-items:center;gap:8px;margin:8px 0";
     const cb = document.createElement("input");
-    cb.type = "checkbox"; cb.checked = true; cb.dataset.deviceId = d.id;
+    cb.type = "checkbox"; cb.checked = online; cb.dataset.deviceId = d.id; cb.dataset.online = online ? "1" : "";
     const sp = document.createElement("span");
-    sp.textContent = (d.name || "（名前なし）") + "（接続中）";
+    sp.textContent = (d.name || "（名前なし）") + (online ? "（接続中）" : "（オフライン" + (ms ? "・最終確認 " + fmtClock(ms) : "") + "）");
     lab.append(cb, sp);
     box.appendChild(lab);
   }
@@ -1349,8 +1344,9 @@ $("reupCancelBtn").addEventListener("click", closeReupModal);
 $("closeReupModalBtn").addEventListener("click", closeReupModal);
 $("reupModal").addEventListener("click", (e)=>{ if(e.target === $("reupModal")) closeReupModal(); });
 $("reupStartBtn").addEventListener("click", async ()=>{
-  const targets = [...$("reupDeviceList").querySelectorAll("input[type=checkbox]:checked")]
-    .map(cb=> cb.dataset.deviceId);
+  const checkedCbs = [...$("reupDeviceList").querySelectorAll("input[type=checkbox]:checked")];
+  const targets = checkedCbs.map(cb=> cb.dataset.deviceId);
+  const offlineTargets = checkedCbs.filter(cb=> !cb.dataset.online).length;
   const wifiOnly = $("reupWifiOnly").checked;
   closeReupModal();
   if(!targets.length){
@@ -1362,7 +1358,8 @@ $("reupStartBtn").addEventListener("click", async ()=>{
     const ok = await cloudUploadFile(it.kind, it.name, { targets, wifiOnly });
     if(!ok){ $("storageStatus").textContent = "「" + it.name + "」のアップロードに失敗しました"; return; }
   }
-  $("storageStatus").textContent = reupSel.length + "件アップロードしました（宛先" + targets.length + "端末" + (wifiOnly ? "・Wi-Fi時のみ受信" : "") + "）。";
+  $("storageStatus").textContent = reupSel.length + "件アップロードしました（宛先" + targets.length + "端末" + (wifiOnly ? "・Wi-Fi時のみ受信" : "") +
+    (offlineTargets ? "。オフラインの" + offlineTargets + "端末はオンラインになった時点で受信を開始します" : "") + "）。";
 });
 $("storageDelBtn").addEventListener("click", async ()=>{
   const sel = [...storageSel].map(k=> storageItems.get(k)).filter(Boolean);
@@ -2463,16 +2460,102 @@ function waitWifi(){
     c.addEventListener("change", on);
   });
 }
+
+/* ファイル転送は混雑を避けるため、アップロード／ダウンロードとも同時に一端末ずつにする。
+   この端末内ではキューで直列化し、全端末間では Firestore のロック
+   （state/transferUp・state/transferDown、45秒期限＋15秒ごとに更新）で直列化する。 */
+const transferQueues = { up: Promise.resolve(), down: Promise.resolve() };
+function enqueueTransfer(dir, fn){
+  const run = transferQueues[dir].then(fn, fn);
+  transferQueues[dir] = run.then(()=>{}, ()=>{});
+  return run;
+}
+async function acquireTransferLock(dir, kind, bare){
+  const { fsM, db } = fb;
+  const ref = fsM.doc(db, "users", user.uid, "state", dir === "up" ? "transferUp" : "transferDown");
+  let waited = false;
+  while(true){
+    let got = false;
+    try{
+      await fsM.runTransaction(db, async (tx)=>{
+        const snap = await tx.get(ref);
+        const d = snap.exists() ? snap.data() : null;
+        const now = nowSrv();
+        if(!d || !d.holder || d.holder === deviceId || (d.expiresAtMs || 0) < now){
+          tx.set(ref, { holder: deviceId, holderName: deviceName || "端末", file: bare,
+            expiresAtMs: now + 45000, updatedAt: fsM.serverTimestamp() }, { merge: true });
+          got = true;
+        }
+      });
+    }catch(_){ got = false; }
+    if(got) break;
+    if(!waited){
+      waited = true;
+      p2pSetStatus(kind, "「" + bare + "」は他の端末の" + (dir === "up" ? "アップロード" : "ダウンロード") + "待ちです（終わったら自動で開始します）");
+      ulog("転送", "「" + bare + "」は他の端末の" + (dir === "up" ? "アップロード" : "ダウンロード") + "待ちです");
+    }
+    await new Promise(r=> setTimeout(r, 3000));
+  }
+  const renew = setInterval(()=>{
+    fsM.runTransaction(db, async (tx)=>{
+      const snap = await tx.get(ref);
+      const d = snap.exists() ? snap.data() : null;
+      if(d && d.holder === deviceId) tx.set(ref, { expiresAtMs: nowSrv() + 45000 }, { merge: true });
+    }).catch(()=>{});
+  }, 15000);
+  return async ()=>{
+    clearInterval(renew);
+    try{
+      await fsM.runTransaction(db, async (tx)=>{
+        const snap = await tx.get(ref);
+        const d = snap.exists() ? snap.data() : null;
+        if(d && d.holder === deviceId) tx.set(ref, { holder: null, expiresAtMs: 0 }, { merge: true });
+      });
+    }catch(_){}
+  };
+}
+/* この端末宛てに再アップロードされたファイルは、オンラインになった時点
+   （起動時・再接続時の登録簿スナップショット）で自動受信を開始する */
+const targetedAttempted = new Set();
+async function cloudCheckTargeted(metas){
+  if(!fb || !user) return;
+  for(const meta of metas){
+    if(!meta || !meta.chunks || !meta.name || (meta.kind !== "bgm" && meta.kind !== "vrm")) continue;
+    if(!Array.isArray(meta.targets) || !meta.targets.includes(deviceId)) continue;
+    if(meta.from === deviceId) continue;
+    const key = p2pFileKey(meta.kind, meta.name);
+    const attemptKey = key + "@" + (meta.uploadId || meta.uploadedAt || "");
+    if(targetedAttempted.has(attemptKey)) continue;
+    targetedAttempted.add(attemptKey);
+    try{
+      const c = await caches.open(meta.kind === "vrm" ? VRM_CACHE : BGM_CACHE);
+      const hit = await c.match(meta.kind === "vrm" ? vrmCacheKey("local:" + meta.name) : trackCacheKey("local:" + meta.name));
+      if(hit && meta.size && (await hit.blob()).size === meta.size) continue; // 受信済み
+    }catch(_){}
+    ulog("転送", "「" + meta.name + "」はこの端末宛てのため受信を開始します");
+    await cloudFetchFile(meta.kind, "local:" + meta.name);
+  }
+}
 async function cloudUploadFile(kind, bare, opts){
   if(!fb || !user) return false;
   const key = p2pFileKey(kind, bare);
   if(cloudUploading[key]) return false;
-  if(opts && opts.wifiOnly && !onWifi()){
-    p2pSetStatus(kind, "「" + bare + "」はWi-Fi接続待ちです（つながったら自動でアップロードします）");
-    ulog("転送", "「" + bare + "」はWi-Fi接続待ちです");
-    await waitWifi();
-  }
   cloudUploading[key] = true;
+  try{
+    if(opts && opts.wifiOnly && !onWifi()){
+      p2pSetStatus(kind, "「" + bare + "」はWi-Fi接続待ちです（つながったら自動でアップロードします）");
+      ulog("転送", "「" + bare + "」はWi-Fi接続待ちです");
+      await waitWifi();
+    }
+    // アップロードは同時に一端末ずつ（この端末のキュー＋全端末ロックは内側で取る）
+    return await enqueueTransfer("up", ()=> cloudUploadFileInner(kind, bare, opts));
+  }finally{
+    delete cloudUploading[key];
+  }
+}
+async function cloudUploadFileInner(kind, bare, opts){
+  const key = p2pFileKey(kind, bare);
+  let releaseLock = null;
   try{
     const c = await caches.open(kind === "vrm" ? VRM_CACHE : BGM_CACHE);
     const hit = await c.match(kind === "vrm" ? vrmCacheKey("local:" + bare) : trackCacheKey("local:" + bare));
@@ -2491,6 +2574,7 @@ async function cloudUploadFile(kind, bare, opts){
       if(typeof opts.wifiOnly === "boolean") pre.wifiOnly = opts.wifiOnly;
       await fsM.setDoc(fileDoc, pre, { merge: true });
     }
+    releaseLock = await acquireTransferLock("up", kind, bare);
     p2pSetStatus(kind, "「" + bare + "」をアップロード中… 0%");
     for(let i = 0; i < total; i++){
       const part = buf.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
@@ -2508,7 +2592,7 @@ async function cloudUploadFile(kind, bare, opts){
     p2pSetStatus(kind, "「" + bare + "」のアップロードに失敗しました");
     return false;
   }finally{
-    delete cloudUploading[key];
+    if(releaseLock) await releaseLock();
   }
 }
 const cloudFetching = {}; // fileKey -> 進行中ダウンロード（重複防止）
@@ -2518,7 +2602,8 @@ async function cloudFetchFile(kind, selectionName){
   const bare = localBare(selectionName);
   const key = p2pFileKey(kind, bare);
   if(cloudFetching[key]) return cloudFetching[key];
-  const job = (async ()=>{
+  const job = enqueueTransfer("down", async ()=>{
+    let releaseLock = null;
     try{
       const { fsM, db } = fb;
       const snap = await fsM.getDoc(fsM.doc(db, "users", user.uid, "p2pFiles", key));
@@ -2539,6 +2624,7 @@ async function cloudFetchFile(kind, selectionName){
         cloudWatchRegistry(kind, selectionName);
         return false;
       }
+      releaseLock = await acquireTransferLock("down", kind, bare);
       p2pSetStatus(kind, "「" + bare + "」をダウンロード中… 0%");
       const chunksCol = fsM.collection(db, "users", user.uid, "p2pFiles", key, "chunks");
       const parts = new Array(meta.chunks);
@@ -2572,9 +2658,10 @@ async function cloudFetchFile(kind, selectionName){
       p2pSetStatus(kind, "「" + bare + "」の受信に失敗しました");
       return false;
     }finally{
+      if(releaseLock) await releaseLock();
       delete cloudFetching[key];
     }
-  })();
+  });
   cloudFetching[key] = job;
   return job;
 }
@@ -2671,7 +2758,10 @@ function startRing(kind, label, timeText, fromText){
   $("ringLabel").textContent = label || "";
   $("ringFrom").textContent = fromText || "";
   startVibration(); // 音の準備で例外が出ても振動は止めない
-  try{ startSound(); }catch(e){ ulog("エラー", "鳴動音の開始失敗: " + (e && e.message || e)); }
+  // 位置アラームは音ONでも振動のみ（電車内などで音を鳴らさないため）
+  if(kind !== "loc"){
+    try{ startSound(); }catch(e){ ulog("エラー", "鳴動音の開始失敗: " + (e && e.message || e)); }
+  }
 }
 function stopRingUI(){
   ringing = false; ringKind = null;
@@ -2783,7 +2873,7 @@ function schedulerTick(){
       if(!firedKeys()[key]){
         markFired(key);
         startRing("alarm", a.label, a.time, "");
-        writeState({ ringing:true, alarmId:a.id, label:a.label||"", timeText:a.time, startedBy:deviceName||"端末", snoozeUntil:null, test:null, startedAtMs: nowSrv() }).catch(()=>{});
+        writeState({ ringing:true, ringKind:"alarm", alarmId:a.id, label:a.label||"", timeText:a.time, startedBy:deviceName||"端末", snoozeUntil:null, test:null, startedAtMs: nowSrv() }).catch(()=>{});
       }
     }
   }
@@ -2798,8 +2888,8 @@ function schedulerTick(){
       if(!firedKeys()[key]){
         markFired(key);
         const label = t.label || "タイマー";
-        startRing("alarm", label, durationText(t.durationMs), "");
-        writeState({ ringing:true, alarmId:t.id, label, timeText:durationText(t.durationMs), startedBy:deviceName||"端末", snoozeUntil:null, test:null, startedAtMs: nowSrv() }).catch(()=>{});
+        startRing("timer", label, durationText(t.durationMs), "");
+        writeState({ ringing:true, ringKind:"timer", alarmId:t.id, label, timeText:durationText(t.durationMs), startedBy:deviceName||"端末", snoozeUntil:null, test:null, startedAtMs: nowSrv() }).catch(()=>{});
       } else if(!(state && state.ringing && state.alarmId===t.id) && !(state && state.snoozeUntil && state.snoozeUntil > now && state.alarmId===t.id)){
         // 鳴動が終わったタイマーは削除せず、設定時間に巻き戻して開始待ちに戻す（再使用しやすくするため）
         const { fsM, db } = fb;
@@ -2810,7 +2900,7 @@ function schedulerTick(){
   // スヌーズ再鳴動
   if(state && state.snoozeUntil && now >= state.snoozeUntil && !state.ringing){
     writeState({ ringing:true, snoozeUntil:null, startedAtMs: nowSrv() }).catch(()=>{});
-    startRing("alarm", state.label||"", state.timeText||"", "スヌーズ明け");
+    startRing(state.ringKind === "loc" ? "loc" : "alarm", state.label||"", state.timeText||"", "スヌーズ明け");
   }
   // テスト鳴動の終了
   if(state && state.test && state.test.until && now > state.test.until && ringKind==="test"){
@@ -2906,7 +2996,7 @@ async function onSignedIn(){
     state = snap.exists()? snap.data() : null;
     renderStateMsg(prev);
     if(state && state.ringing){
-      if(!ringing) startRing("alarm", state.label||"", state.timeText||"", state.startedBy? state.startedBy+" が鳴らしました" : "");
+      if(!ringing) startRing(state.ringKind === "loc" ? "loc" : "alarm", state.label||"", state.timeText||"", state.startedBy? state.startedBy+" が鳴らしました" : "");
     } else if(state && state.test && state.test.until > nowSrv()){
       if(!ringing) startRing("test", "テスト鳴動", fmtClock(nowSrv()).slice(0,5), state.test.by? state.test.by+" がテスト中" : "");
     } else {
@@ -2928,6 +3018,11 @@ async function onSignedIn(){
       if(hasNew) cloudVerifyOwnFiles();
     }
   }));
+  // この端末宛ての再アップロードファイル：オンラインになった時点（初回・再接続時の
+  // スナップショット）で自動受信を開始する。オフライン中に宛先指定された分もここで拾う
+  unsubs.push(fsM.onSnapshot(fsM.collection(fb.db, "users", user.uid, "p2pFiles"), (snap)=>{
+    cloudCheckTargeted(snap.docs.map(d=> d.data())).catch(()=>{});
+  }, ()=>{}));
   // 同期設定（音ON/OFF・鳴動曲）：他端末で切り替えたらこの端末にも反映する
   unsubs.push(fsM.onSnapshot(r.settingsDoc, (snap)=>{
     if(!snap.exists()) return;
@@ -2938,7 +3033,8 @@ async function onSignedIn(){
       localStorage.setItem(LS.audio, v? "1":"0");
       renderToggles();
       // 音楽鳴動中にいずれかの端末で音OFFにされたら鳴動を停止する
-      if(!v && ringing) doStop(false).catch(()=>{});
+      // （位置アラームは元々振動のみなので、音OFFでは止めず振動を続ける）
+      if(!v && ringing && ringKind !== "loc" && !(state && state.ringKind === "loc")) doStop(false).catch(()=>{});
     }
     const t = data.trackName;
     if(typeof t === "string" && t !== trackName){
@@ -3278,8 +3374,8 @@ async function onLocPosition(pos){
       const { fsM, db } = fb;
       await fsM.updateDoc(fsM.doc(db,"users",user.uid,"locAlarms",a.id),
         { enabled:false, finishedAt: fsM.serverTimestamp() }).catch(()=>{});
-      startRing("alarm", a.label || "位置アラーム", "📍 " + tx("半径") + (a.radiusM || 500) + "m" + tx("以内"), "");
-      writeState({ ringing:true, alarmId:a.id, label:a.label || "位置アラーム",
+      startRing("loc", a.label || "位置アラーム", "📍 " + tx("半径") + (a.radiusM || 500) + "m" + tx("以内"), "");
+      writeState({ ringing:true, ringKind:"loc", alarmId:a.id, label:a.label || "位置アラーム",
         timeText:"📍 " + tx("半径") + (a.radiusM || 500) + "m" + tx("以内"),
         startedBy: deviceName || "端末", snoozeUntil:null, test:null, startedAtMs: nowSrv() }).catch(()=>{});
     }
@@ -3391,31 +3487,29 @@ $("timerDeleteBtn").addEventListener("click", async ()=>{
   await fsM.deleteDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId));
   closeTimerModal();
 });
-$("timerResetBtn").addEventListener("click", async ()=>{
-  if(!editingTimerId) return;
-  const { fsM, db } = fb;
-  await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { endsAtMs: 0, pausedMs: 0 });
-  closeTimerModal();
-});
-$("timerSaveBtn").addEventListener("click", async ()=>{
+async function saveTimerFromModal(startNow){
   const h = Math.max(0, Math.min(99, Number($("timerHours").value) || 0));
   const m = Math.max(0, Math.min(59, Number($("timerMinutes").value) || 0));
   const total = h*3600000 + m*60000;
   if(total <= 0){ alert("時間と分を入れてください"); return; }
   const label = $("timerLabel").value.trim();
   const { fsM, db } = fb; const r = refs();
+  // 💾保存＝開始待ち、💾▶️保存してスタート＝保存した時間でそのままカウントダウン開始
+  const endsAtMs = startNow ? nowSrv() + total : 0;
   if(editingTimerId){
-    // 保存してもすぐには始めず「開始待ち」にする（開始ボタンでスタートする。稼働中・終了後どちらでも編集できる）
-    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { label, hours:h, minutes:m, durationMs: total, endsAtMs: 0, pausedMs: 0 });
+    await fsM.updateDoc(fsM.doc(db,"users",user.uid,"timers",editingTimerId), { label, hours:h, minutes:m, durationMs: total, endsAtMs: endsAtMs, pausedMs: 0, startedBy: deviceName||"端末" });
   } else {
-    await fsM.addDoc(r.timersCol, { label, hours:h, minutes:m, durationMs: total, endsAtMs: 0, createdBy: deviceName||"端末", createdAt: fsM.serverTimestamp() });
+    await fsM.addDoc(r.timersCol, { label, hours:h, minutes:m, durationMs: total, endsAtMs: endsAtMs, pausedMs: 0, startedBy: deviceName||"端末", createdBy: deviceName||"端末", createdAt: fsM.serverTimestamp() });
   }
+  if(startNow) setSecFold("t", 1); // 開始した直後は開始中のみ表示にする
   // 今回の時間を「前回の設定」として覚える（次回のデフォルトになる。全端末で共有）
   lastTimerH = h; lastTimerM = m;
   localStorage.setItem(LS.timerLast, JSON.stringify({ h, m }));
   await fsM.setDoc(r.settingsDoc, { lastTimerHours: h, lastTimerMinutes: m }, { merge:true }).catch(()=>{});
   closeTimerModal();
-});
+}
+$("timerSaveBtn").addEventListener("click", ()=>{ saveTimerFromModal(false).catch(()=>{}); });
+$("timerSaveStartBtn").addEventListener("click", ()=>{ saveTimerFromModal(true).catch(()=>{}); });
 $("closeAlarmModalBtn").addEventListener("click", closeAlarmModal);
 $("modalCancelBtn").addEventListener("click", closeAlarmModal);
 $("alarmModal").addEventListener("click", (e)=>{ if(e.target === $("alarmModal")) closeAlarmModal(); });
@@ -3452,7 +3546,7 @@ $("saveDeviceNameBtn").addEventListener("click", async ()=>{
 });
 function renderToggles(){
   $("testBtn").textContent = tx(audioEnabled? "テスト鳴動（15秒・全端末）" : "テスト振動（15秒・全端末）");
-  $("audioBtn").textContent = lang === "en" ? (audioEnabled? "🔊 Sound: ON (synced)" : "🔇 Sound: OFF (synced)") : (audioEnabled? "🔊 音：ON（同期）" : "🔇 音：OFF（同期）");
+  $("audioBtn").textContent = lang === "en" ? (audioEnabled? "🔊 Sound: ON (location alarms vibrate only)" : "🔇 Sound: OFF (vibrate only)") : (audioEnabled? "🔊 音：ON（位置アラームは振動のみ）" : "🔇 音：OFF（振動のみ）");
   $("wakeBtn").textContent = lang === "en" ? (wakeEnabled? "Keep screen ON: ON" : "Keep screen ON: OFF") : (wakeEnabled? "画面ON維持：ON" : "画面ON維持：OFF");
 }
 async function acquireWakeLock(){
@@ -3465,8 +3559,8 @@ async function acquireWakeLock(){
 }
 $("audioBtn").addEventListener("click", ()=>{
   audioEnabled = !audioEnabled;
-  // 音楽鳴動中に音OFFにしたら鳴動を停止する（全端末）
-  if(!audioEnabled && ringing) doStop(false).catch(()=>{});
+  // 音楽鳴動中に音OFFにしたら鳴動を停止する（全端末。位置アラームの振動は止めない）
+  if(!audioEnabled && ringing && ringKind !== "loc" && !(state && state.ringKind === "loc")) doStop(false).catch(()=>{});
   localStorage.setItem(LS.audio, audioEnabled? "1":"0");
   if(audioEnabled && ensureAudio()){ beep(880,0.12,0); beep(1174,0.18,0.16); }
   renderToggles();
@@ -4521,7 +4615,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v71";
+const APP_VERSION = "v72";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
