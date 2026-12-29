@@ -17,6 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -35,6 +38,12 @@ object CloudFiles {
     private val scope = CoroutineScope(Dispatchers.IO)
     private var appCtx: Context? = null
     private val uploading = mutableSetOf<String>() // アップロード中のファイル名（重複防止）
+    // 転送は混雑を避けるため、アップロード／ダウンロードとも同時に一端末ずつ。
+    // この端末内は Mutex、全端末間は Firestore ロックで直列化する。
+    private val uploadMutex = Mutex()
+    private val downloadMutex = Mutex()
+    private val targetedAttempted = mutableSetOf<String>() // 宛先受信を試した uploadId
+    private var targetedWatchReg: ListenerRegistration? = null
     private val watchers = mutableMapOf<String, ListenerRegistration>() // 登録簿の監視中
 
     /** 進捗・結果の表示用（MainActivity が設定画面の表示に結びつける）。 */
@@ -114,6 +123,119 @@ object CloudFiles {
         return bare
     }
 
+
+    /**
+     * 全端末共通の転送ロック（state/transferUp・state/transferDown）。
+     * 45秒期限＋15秒ごとに更新するので、保持端末が落ちても期限切れで解放される。
+     * 戻り値は解放用の suspend ラムダ。
+     */
+    private suspend fun acquireTransferLock(ctx: Context, dir: String, bare: String): suspend () -> Unit {
+        val uid = Repo.uid() ?: return {}
+        val ref = fs().collection("users").document(uid).collection("state")
+            .document(if (dir == "up") "transferUp" else "transferDown")
+        val myId = Prefs.deviceId(ctx)
+        var waited = false
+        while (true) {
+            val got = try {
+                fs().runTransaction { tx ->
+                    val snap = tx.get(ref)
+                    val holder = snap.getString("holder")
+                    val exp = snap.getLong("expiresAtMs") ?: 0L
+                    val now = TimeSync.now(ctx)
+                    if (holder.isNullOrEmpty() || holder == myId || exp < now) {
+                        tx.set(
+                            ref,
+                            mapOf(
+                                "holder" to myId,
+                                "holderName" to Prefs.deviceName(ctx),
+                                "file" to bare,
+                                "expiresAtMs" to now + 45000L
+                            ),
+                            SetOptions.merge()
+                        )
+                        true
+                    } else false
+                }.await()
+            } catch (e: Exception) { false }
+            if (got) break
+            if (!waited) {
+                waited = true
+                status("「" + bare + "」は他の端末の" + (if (dir == "up") "アップロード" else "ダウンロード") + "待ちです（終わったら自動で開始します）")
+            }
+            delay(3000)
+        }
+        val active = AtomicBoolean(true)
+        scope.launch {
+            while (active.get()) {
+                delay(15000)
+                if (!active.get()) break
+                try {
+                    fs().runTransaction { tx ->
+                        val snap = tx.get(ref)
+                        if (snap.getString("holder") == myId) {
+                            tx.set(ref, mapOf("expiresAtMs" to TimeSync.now(ctx) + 45000L), SetOptions.merge())
+                        }
+                        true
+                    }.await()
+                } catch (e: Exception) { }
+            }
+        }
+        return {
+            active.set(false)
+            try {
+                fs().runTransaction { tx ->
+                    val snap = tx.get(ref)
+                    if (snap.getString("holder") == myId) {
+                        tx.set(
+                            ref,
+                            mapOf<String, Any?>("holder" to null, "expiresAtMs" to 0L),
+                            SetOptions.merge()
+                        )
+                    }
+                    true
+                }.await()
+            } catch (e: Exception) { }
+        }
+    }
+
+    /**
+     * この端末宛てに再アップロードされたファイルの監視。
+     * オンラインになった時点（起動時・再接続時のスナップショット）で自動受信を開始する。
+     * オフライン中に宛先指定された分もここで拾う。
+     */
+    fun startTargetedWatch(ctx: Context) {
+        init(ctx)
+        val uid = Repo.uid() ?: return
+        synchronized(watchers) { if (targetedWatchReg != null) return }
+        val reg = fs().collection("users").document(uid).collection("p2pFiles")
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val metas = snap.documents.mapNotNull { it.data }
+                scope.launch { checkTargeted(ctx, metas) }
+            }
+        synchronized(watchers) { targetedWatchReg = reg }
+    }
+
+    private suspend fun checkTargeted(ctx: Context, metas: List<Map<String, Any>>) {
+        val myId = Prefs.deviceId(ctx)
+        for (meta in metas) {
+            if (meta["kind"] != KIND_BGM) continue // Android版が受け取るのは曲のみ
+            val name = meta["name"] as? String ?: continue
+            if ((meta["chunks"] as? Number) == null) continue
+            val targets = (meta["targets"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            if (!targets.contains(myId)) continue
+            if (meta["from"] == myId) continue
+            val attemptKey = name + "@" + (meta["uploadId"] as? String ?: "")
+            val fresh = synchronized(targetedAttempted) { targetedAttempted.add(attemptKey) }
+            if (!fresh) continue
+            val f = Bgm.file(ctx, "local:$name")
+            val size = (meta["size"] as? Number)?.toLong()
+            if (f.exists() && size != null && f.length() == size) continue // 受信済み
+            status("「" + name + "」はこの端末宛てのため受信を開始します")
+            downloadInternal(ctx, name)
+        }
+    }
+
     /**
      * この端末にある端末内ファイルをクラウドへ分割アップロードする。
      * targets を指定すると、その端末だけが自動受信する。wifiOnly のときは
@@ -125,12 +247,23 @@ object CloudFiles {
         targets: List<String>? = null,
         wifiOnly: Boolean? = null
     ) {
+        if (wifiOnly == true) waitWifi(ctx, bare, "アップロード")
+        // アップロードは同時に一端末ずつ（この端末の Mutex＋全端末ロックは内側で取る）
+        uploadMutex.withLock { uploadInternalLocked(ctx, bare, targets, wifiOnly) }
+    }
+
+    private suspend fun uploadInternalLocked(
+        ctx: Context,
+        bare: String,
+        targets: List<String>? = null,
+        wifiOnly: Boolean? = null
+    ) {
         val f = Bgm.file(ctx, "local:$bare")
         if (!f.exists()) return
         val uid = Repo.uid() ?: return
         synchronized(uploading) { if (!uploading.add(bare)) return }
+        var releaseLock: (suspend () -> Unit)? = null
         try {
-            if (wifiOnly == true) waitWifi(ctx, bare, "アップロード")
             val bytes = f.readBytes()
             val key = fileKey(KIND_BGM, bare)
             val fileDoc = fs().collection("users").document(uid).collection("p2pFiles").document(key)
@@ -150,6 +283,7 @@ object CloudFiles {
             }
             val uploadId = System.currentTimeMillis().toString() + "_" + (Math.random() * 1e6).toInt()
             val total = maxOf(1, (bytes.size + CHUNK_SIZE - 1) / CHUNK_SIZE)
+            releaseLock = acquireTransferLock(ctx, "up", bare)
             status("「" + bare + "」をアップロード中… 0%")
             for (i in 0 until total) {
                 val from = i * CHUNK_SIZE
@@ -174,6 +308,7 @@ object CloudFiles {
         } catch (e: Exception) {
             status("「" + bare + "」のアップロードに失敗しました")
         } finally {
+            try { releaseLock?.invoke() } catch (e: Exception) { }
             synchronized(uploading) { uploading.remove(bare) }
         }
     }
@@ -195,8 +330,13 @@ object CloudFiles {
         }
     }
 
-    private suspend fun downloadInternal(ctx: Context, bare: String): Boolean {
+    private suspend fun downloadInternal(ctx: Context, bare: String): Boolean =
+        // ダウンロードは同時に一端末ずつ（この端末の Mutex＋全端末ロックは内側で取る）
+        downloadMutex.withLock { downloadInternalLocked(ctx, bare) }
+
+    private suspend fun downloadInternalLocked(ctx: Context, bare: String): Boolean {
         val uid = Repo.uid() ?: return false
+        var releaseLock: (suspend () -> Unit)? = null
         val key = fileKey(KIND_BGM, bare)
         val fileDoc = fs().collection("users").document(uid).collection("p2pFiles").document(key)
         try {
@@ -215,6 +355,7 @@ object CloudFiles {
             }
             if (meta.getBoolean("wifiOnly") == true) waitWifi(ctx, bare, "受信")
             val uploadId = meta.getString("uploadId") ?: ""
+            releaseLock = acquireTransferLock(ctx, "down", bare)
             status("「" + bare + "」をダウンロード中… 0%")
             val chunksCol = fileDoc.collection("chunks")
             val out = ByteArrayOutputStream()
@@ -241,6 +382,8 @@ object CloudFiles {
         } catch (e: Exception) {
             status("「" + bare + "」の受信に失敗しました")
             return false
+        } finally {
+            try { releaseLock?.invoke() } catch (e: Exception) { }
         }
     }
 

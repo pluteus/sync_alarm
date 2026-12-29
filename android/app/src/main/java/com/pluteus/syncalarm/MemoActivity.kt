@@ -5,6 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -40,6 +44,8 @@ class MemoActivity : AppCompatActivity() {
                 val landscape = orientation in 45..134 || orientation in 225..314
                 val prev = lastPhysicalLandscape
                 lastPhysicalLandscape = landscape
+                // 画面向きロック中は端末を傾けても画面は回らないので、ツイスト回転も解除しない
+                if (isRotationLocked()) return
                 if (prev == null || prev == landscape) return
                 // 端末自体が回転した：ツイスト回転は解除し、端末の向きに任せる
                 if (MemoStore.rot != 0) {
@@ -65,7 +71,7 @@ class MemoActivity : AppCompatActivity() {
             else -> 0
         }
         if (lastOrientation != 0 && orientation != lastOrientation &&
-            MemoStore.rot != 0 && orientation != rotOrientation
+            MemoStore.rot != 0 && orientation != rotOrientation && !isRotationLocked()
         ) {
             MemoStore.setRot(this, 0)
         }
@@ -261,8 +267,38 @@ class MemoActivity : AppCompatActivity() {
         MemoStore.onSyncState = { msg -> binding.memoSyncState.text = msg }
     }
 
+    /** 端末の画面向きロック（自動回転OFF）かどうか。 */
+    private fun isRotationLocked(): Boolean = try {
+        Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 0
+    } catch (e: Exception) { false }
+
+    /** ロック中に固定されている向き（USER_ROTATION）をそのまま使う。 */
+    private fun lockedOrientation(): Int = when (
+        try { Settings.System.getInt(contentResolver, Settings.System.USER_ROTATION, 0) }
+        catch (e: Exception) { 0 }
+    ) {
+        1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        2 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        3 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+
+    // ロック設定が表示中に切り替わったら即座に反映する
+    private val rotationObserver by lazy {
+        object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { applyOrientation() }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        try {
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION), false, rotationObserver)
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.USER_ROTATION), false, rotationObserver)
+        } catch (e: Exception) { }
+        applyOrientation()
         clipboard().addPrimaryClipChangedListener(clipListener)
         lastPhysicalLandscape = null
         if (orientationListener.canDetectOrientation()) orientationListener.enable()
@@ -289,12 +325,17 @@ class MemoActivity : AppCompatActivity() {
             1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             2 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
             3 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-            // ツイスト回転していない間は端末の向きに追随する（横持ちで画面回転する）
-            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            // ツイスト回転していない間は端末の向きに追随する（横持ちで画面回転する）。
+            // ただし画面向きロック中は回転を禁止し、ロックされた向きに固定する
+            // （FULL_SENSOR はロックを無視して回ってしまうため使わない。
+            //   ツイスト回転のときは上の分岐で回転できる）
+            else -> if (isRotationLocked()) lockedOrientation()
+                    else ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         }
     }
 
     override fun onPause() {
+        try { contentResolver.unregisterContentObserver(rotationObserver) } catch (e: Exception) { }
         clipboard().removePrimaryClipChangedListener(clipListener)
         orientationListener.disable()
         super.onPause()

@@ -154,9 +154,9 @@ object AlarmScheduler {
     }
 
     /** atMillis は補正済み時刻基準。AlarmManager へは端末時刻に変換して渡す。 */
-    fun scheduleSnooze(ctx: Context, atMillis: Long, timeText: String, label: String) {
+    fun scheduleSnooze(ctx: Context, atMillis: Long, timeText: String, label: String, kind: String = "snooze") {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-        val pi = pending(ctx, SNOOZE_CODE, ringIntent(ctx, null, timeText, label, "snooze"))
+        val pi = pending(ctx, SNOOZE_CODE, ringIntent(ctx, null, timeText, label, kind))
         scheduleExact(ctx, am, TimeSync.toDeviceTime(ctx, atMillis), pi)
     }
 

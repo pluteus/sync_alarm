@@ -71,7 +71,8 @@ class RingActivity : AppCompatActivity() {
             if (uid != null) {
                 lifecycleScope.launch { Repo.writeSnooze(uid, Prefs.deviceName(this@RingActivity), until) }
             }
-            AlarmScheduler.scheduleSnooze(this, until, timeText, label)
+            // 位置アラームのスヌーズ再鳴動も振動のみのままにする
+            AlarmScheduler.scheduleSnooze(this, until, timeText, label, if (kind == "loc") "loc" else "snooze")
             startService(Intent(this, RingService::class.java).setAction(RingService.ACTION_LOCAL_STOP))
             finish()
         }

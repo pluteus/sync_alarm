@@ -47,7 +47,8 @@ class RingService : Service() {
         const val EXTRA_ALARM_ID = "alarmId"
         const val EXTRA_TIME = "time"
         const val EXTRA_LABEL = "label"
-        const val EXTRA_KIND = "kind" // alarm | snooze | test
+        const val EXTRA_KIND = "kind" // alarm | timer | loc | snooze | test（loc=位置アラーム、振動のみ）
+        const val EXTRA_FROM_STATE = "fromState" // state を見て開始した（鳴動開始を書き直さない）
         const val FINISH_ACTION = "com.pluteus.syncalarm.RING_FINISH"
         @Volatile var isRinging: Boolean = false
     }
@@ -84,6 +85,11 @@ class RingService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // 同じ鳴動の二重開始（検知端末＋state経由など）は無視する
+        val newKind = intent?.getStringExtra(EXTRA_KIND) ?: "alarm"
+        if (isRinging && alarmId == intent?.getStringExtra(EXTRA_ALARM_ID) && kind == newKind) {
+            return START_STICKY
+        }
         alarmId = intent?.getStringExtra(EXTRA_ALARM_ID)
         timeText = intent?.getStringExtra(EXTRA_TIME) ?: ""
         label = intent?.getStringExtra(EXTRA_LABEL) ?: ""
@@ -96,7 +102,8 @@ class RingService : Service() {
 
         startForeground(NOTIF_ID, buildNotification())
         acquireWakeLock()
-        if (Prefs.soundEnabled(this)) startPlayback()
+        // 位置アラームは音ONでも振動のみ（電車内などで音を鳴らさない）
+        if (Prefs.soundEnabled(this) && kind != "loc") startPlayback()
         startVibrationLoop()
         openRingActivity()
         // 次回分の再スケジュール（繰り返しアラームの翌回・同期取り直し）
@@ -109,8 +116,8 @@ class RingService : Service() {
             watchState()
         } else {
             // 鳴動開始を全体へ通知してから監視を始める（初期スナップショットの競合回避）
-            if (uid != null) {
-                Repo.writeRinging(uid, alarmId, label, timeText, Prefs.deviceName(this))
+            if (uid != null && intent?.getBooleanExtra(EXTRA_FROM_STATE, false) != true) {
+                Repo.writeRinging(uid, alarmId, label, timeText, Prefs.deviceName(this), kind)
             }
             watchState()
             // 10分自動停止
@@ -360,7 +367,8 @@ class RingService : Service() {
             val enabled = snap.getBoolean("soundEnabled") ?: return@addSnapshotListener
             val prev = lastSoundEnabled
             lastSoundEnabled = enabled
-            if (prev == true && !enabled) stopRinging()
+            // 位置アラームは元々振動のみなので、音ON→OFFでは止めず振動を続ける
+            if (prev == true && !enabled && kind != "loc") stopRinging()
         }
         val doc = Repo.stateDoc(uid) ?: return
         stateReg?.remove()

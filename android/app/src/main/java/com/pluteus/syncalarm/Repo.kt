@@ -150,10 +150,11 @@ object Repo {
     }
 
     /** 鳴動開始を全体へ知らせる（PWA版 writeState と同じ形）。 */
-    fun writeRinging(uid: String, alarmId: String?, label: String, timeText: String, startedBy: String) {
+    fun writeRinging(uid: String, alarmId: String?, label: String, timeText: String, startedBy: String, kind: String = "alarm") {
         stateDoc(uid)?.set(
             mapOf(
                 "ringing" to true,
+                "ringKind" to kind,
                 "alarmId" to alarmId,
                 "label" to label,
                 "timeText" to timeText,

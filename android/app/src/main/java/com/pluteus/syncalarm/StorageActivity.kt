@@ -386,7 +386,8 @@ class StorageActivity : AppCompatActivity() {
     }
 
     /**
-     * 再アップ：現在接続中の他の端末をリスト表示し、アップロード先を複数選べる。
+     * 再アップ：他の端末をオフラインも含めてリスト表示し、アップロード先を複数選べる。
+     * オフラインの端末はオンラインになった時点で自動受信を開始する。
      * Wi-Fi接続時のみ（既定オン）にすると、送信も受信もWi-Fi接続時に行われる。
      */
     private fun reuploadSelected() {
@@ -400,7 +401,7 @@ class StorageActivity : AppCompatActivity() {
             binding.storageStatus.text = "ログインしていないためアップロードできません。"
             return
         }
-        binding.storageStatus.text = "接続中の端末を確認中…"
+        binding.storageStatus.text = "端末を確認中…"
         lifecycleScope.launch {
             val devices = try {
                 val snap = Repo.devicesCol(uid)?.get()?.await()
@@ -411,17 +412,20 @@ class StorageActivity : AppCompatActivity() {
                         val last = d.getTimestamp("lastSeen")?.toDate()?.time ?: 0L
                         Triple(d.id, d.getString("name") ?: "（名前なし）", last)
                     }
-                    .filter { it.third > 0 && now - it.third < 75000 }
-                    .sortedBy { it.second }
+                    // オフラインの端末も選べるようにする（接続中を先に表示）
+                    .sortedWith(
+                        compareByDescending<Triple<String, String, Long>> { it.third > 0 && now - it.third < 75000 }
+                            .thenBy { it.second }
+                    )
             } catch (e: Exception) {
-                binding.storageStatus.text = "接続中の端末を取得できませんでした。"
+                binding.storageStatus.text = "端末を取得できませんでした。"
                 return@launch
             }
             if (devices.isEmpty()) {
-                binding.storageStatus.text = "接続中の他の端末がありません。"
+                binding.storageStatus.text = "他の端末がまだ登録されていません。"
                 AlertDialog.Builder(this@StorageActivity)
                     .setTitle("アップロード先の端末")
-                    .setMessage("現在接続中の他の端末がありません。送りたい端末で同期アラームを開いてから、もう一度試してください。")
+                    .setMessage("他の端末がまだ登録されていません。送りたい端末で一度同期アラームを開いてから、もう一度試してください。")
                     .setPositiveButton("OK", null)
                     .show()
                 return@launch
@@ -431,14 +435,16 @@ class StorageActivity : AppCompatActivity() {
                 setPadding(dp(20), dp(8), dp(20), dp(4))
             }
             box.addView(TextView(this@StorageActivity).apply {
-                text = "現在接続中の端末から、送りたい端末を選んでください（複数可）。選ばれた端末だけが自動で受け取ります。"
+                text = "送りたい端末を選んでください（複数可、オフラインの端末も選べます）。選ばれた端末だけが自動で受け取り、オフラインの端末はオンラインになった時点で受信を開始します。"
                 textSize = 13f
                 setTextColor(ContextCompat.getColor(this@StorageActivity, R.color.muted))
             })
-            val checks = devices.map { (id, name, _) ->
+            val nowMs = TimeSync.now(this@StorageActivity)
+            val checks = devices.map { (id, name, last) ->
+                val online = last > 0 && nowMs - last < 75000
                 CheckBox(this@StorageActivity).apply {
-                    text = name + "（接続中）"
-                    isChecked = true
+                    text = name + if (online) "（接続中）" else "（オフライン）"
+                    isChecked = online // 既定は接続中の端末だけ。オフラインはタップで選ぶ
                     tag = id
                 }.also { box.addView(it) }
             }
@@ -462,9 +468,11 @@ class StorageActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                     val wifiOnly = wifiCheck.isChecked
+                    val offlineCount = checks.count { it.isChecked && it.text.toString().contains("オフライン") }
                     for (it in sel) CloudFiles.reupload(this@StorageActivity, it.name, targets, wifiOnly)
                     binding.storageStatus.text = sel.size.toString() + "件をアップロード中…（宛先" +
-                        targets.size + "端末" + (if (wifiOnly) "・Wi-Fi接続時のみ" else "") + "）"
+                        targets.size + "端末" + (if (wifiOnly) "・Wi-Fi接続時のみ" else "") +
+                        (if (offlineCount > 0) "。オフラインの" + offlineCount + "端末はオンラインになった時点で受信を開始します" else "") + "）"
                     dialog.dismiss()
                 }
             }
@@ -494,6 +502,7 @@ class StorageActivity : AppCompatActivity() {
     }
 
     // セクション見出しの全選択チェックボックスと、各行のチェックボックスの対応表
+    private var syncingSecHead = false // 見出し同期中は見出しのリスナーを発火させない
     private val secHeads = mutableMapOf<String, CheckBox>()
     private val secRows = mutableMapOf<String, MutableList<CheckBox>>()
 
@@ -505,6 +514,9 @@ class StorageActivity : AppCompatActivity() {
         }
         val head = CheckBox(this).apply {
             setOnCheckedChangeListener { _, checked ->
+                // 行の個別解除で見出しを同期しただけのときは全解除しない
+                // （タップしたファイルだけ解除し、他は選択したままにする）
+                if (syncingSecHead) return@setOnCheckedChangeListener
                 val rows = secRows[kind].orEmpty()
                 for (r in rows) if (r.isChecked != checked) r.isChecked = checked
                 syncSecHead(kind)
@@ -526,7 +538,11 @@ class StorageActivity : AppCompatActivity() {
     private fun syncSecHead(kind: String) {
         val head = secHeads[kind] ?: return
         val rows = secRows[kind].orEmpty()
+        // isChecked の代入でもリスナーが呼ばれるため、同期中は止めておく
+        // （これが無いと1件解除しただけで見出し経由で全解除されてしまう）
+        syncingSecHead = true
         head.isChecked = rows.isNotEmpty() && rows.all { it.isChecked }
+        syncingSecHead = false
     }
 
     private fun emptyNote() {
@@ -563,6 +579,8 @@ class StorageActivity : AppCompatActivity() {
         val nm = TextView(this).apply {
             text = item.name
             textSize = 13.5f
+            // ファイル名はセクション見出し（曲・モデル・モーション）より一文字分右にずらす
+            setPadding(dp(14), 0, 0, 0)
             isSingleLine = true
             setTextColor(ContextCompat.getColor(this@StorageActivity, R.color.text))
             setOnClickListener { tapItem(item) }

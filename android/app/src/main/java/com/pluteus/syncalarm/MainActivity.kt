@@ -110,6 +110,7 @@ class MainActivity : AppCompatActivity() {
     private val rewindSent = mutableSetOf<String>() // 鳴動後タイマーの巻き戻し送信済みキー (id@endsAtMs)
     private val handler = Handler(Looper.getMainLooper())
     private var testRingActive = false
+    private var handledLocRingKey = "" // 位置アラーム全端末鳴動の重複開始防止
     private var updateChecked = false // Drive フォルダの更新APK確認は起動ごとに1回だけ
 
     private val dayNames = arrayOf("日", "月", "火", "水", "木", "金", "土")
@@ -333,6 +334,7 @@ class MainActivity : AppCompatActivity() {
         }
         // 共有メモの同期を開始
         MemoStore.start(this)
+        CloudFiles.startTargetedWatch(this) // この端末宛てファイルはオンラインになった時点で受信開始
         CloudFiles.onStatus = { msg -> settingsP2pStatus?.invoke(msg) }
         alarmsReg?.remove()
         alarmsReg = col.addSnapshotListener { snap, _ ->
@@ -349,6 +351,7 @@ class MainActivity : AppCompatActivity() {
             stateMap = snap.data
             renderStateMsg()
             handleTestState()
+            handleLocRingState()
         }
         val tCol = Repo.timersCol(uid)
         timersReg?.remove()
@@ -446,6 +449,29 @@ class MainActivity : AppCompatActivity() {
         settingsReg?.remove(); settingsReg = null
         holoReg?.remove(); holoReg = null
         handler.removeCallbacks(heartbeat)
+    }
+
+    /**
+     * 位置アラームは検知した端末だけでなく全端末で鳴らす（振動のみ）。
+     * 検知端末が state/current に ringing=true・ringKind=loc を書くので、
+     * それを見たこの端末も RingService を開始する。停止はどの端末からでも
+     * state 経由で全端末に伝わる（RingService の監視）。
+     */
+    private fun handleLocRingState() {
+        val st = stateMap ?: return
+        if (st["ringing"] != true || st["ringKind"] != "loc") return
+        val key = (st["alarmId"] as? String ?: "") + "@" + ((st["startedAtMs"] as? Number)?.toLong() ?: 0L)
+        if (key == handledLocRingKey || RingService.isRinging) return
+        handledLocRingKey = key
+        val i = Intent(this, RingService::class.java).apply {
+            action = RingService.ACTION_RING
+            putExtra(RingService.EXTRA_ALARM_ID, st["alarmId"] as? String)
+            putExtra(RingService.EXTRA_LABEL, st["label"] as? String ?: "位置アラーム")
+            putExtra(RingService.EXTRA_TIME, st["timeText"] as? String ?: "")
+            putExtra(RingService.EXTRA_KIND, "loc")
+            putExtra(RingService.EXTRA_FROM_STATE, true)
+        }
+        try { ContextCompat.startForegroundService(this, i) } catch (e: Exception) { }
     }
 
     /** PWA/他端末からのテスト鳴動：アプリを開いている間だけ追随する（PWA版と同じ制約）。 */
@@ -947,43 +973,30 @@ class MainActivity : AppCompatActivity() {
             .setTitle(if (existing != null) "タイマーを編集" else "タイマーを追加")
             .setView(dlg.root)
             .create()
-        // 下端ボタン：削除、リセット（一時停止中のみ）、キャンセル、保存
-        dlg.timerSaveBtn.text = Lang.s(this, if (existing != null) "保存する" else "追加する")
+        // 下端ボタン：🗑️（削除）、キャンセル、💾（保存）、💾▶️（保存してスタート）
         dlg.timerCancelBtn.text = Lang.s(this, "キャンセル")
-        dlg.timerDeleteBtn.text = Lang.s(this, "削除")
-        dlg.timerResetBtn.text = Lang.s(this, "リセット")
         if (existing != null) {
             dlg.timerDeleteBtn.visibility = android.view.View.VISIBLE
             dlg.timerDeleteBtn.setOnClickListener {
                 Repo.timersCol(uid)?.document(existing.id)?.delete()
                 dialog.dismiss()
             }
-            if (existing.pausedMs > 0 && existing.endsAtMs <= TimeSync.now(this)) {
-                dlg.timerResetBtn.visibility = android.view.View.VISIBLE
-                dlg.timerResetBtn.setOnClickListener {
-                    // 開始待ちに戻す（設定時間はそのまま。開始ボタンで数え直す）
-                    Repo.timersCol(uid)?.document(existing.id)?.update(
-                        mapOf("endsAtMs" to 0L, "pausedMs" to 0L)
-                    )
-                    dialog.dismiss()
-                }
-            }
         }
         dlg.timerCancelBtn.setOnClickListener { dialog.dismiss() }
-        dlg.timerSaveBtn.setOnClickListener {
+        fun saveTimer(startNow: Boolean) {
                 val h = dlg.hoursPicker.value
                 val m = dlg.minutesPicker.value
                 val total = h * 3600000L + m * 60000L
                 if (total <= 0L) {
                     Toast.makeText(this, "時間と分を入れてください", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
+                    return
                 }
                 val label = dlg.labelInput.text.toString().trim()
                 // 今回の時間を「前回の設定」として覚える（次回のデフォルトになる。全端末で共有）
                 Prefs.setLastTimer(this@MainActivity, h, m)
                 lifecycleScope.launch { Repo.writeLastTimer(uid, h, m) }
-                // 保存してもすぐには始めず「開始待ち」にする（開始ボタンでスタートする。稼働中・終了後どちらでも編集できる）
-                val endsAt = 0L
+                // 💾保存＝開始待ち、💾▶️保存してスタート＝そのままカウントダウン開始
+                val endsAt = if (startNow) TimeSync.now(this@MainActivity) + total else 0L
                 if (existing != null) {
                     Repo.timersCol(uid)?.document(existing.id)?.update(
                         mapOf(
@@ -1003,13 +1016,21 @@ class MainActivity : AppCompatActivity() {
                             "minutes" to m,
                             "durationMs" to total,
                             "endsAtMs" to endsAt,
+                            "pausedMs" to 0L,
+                            "startedBy" to Prefs.deviceName(this),
                             "createdBy" to Prefs.deviceName(this),
                             "createdAt" to FieldValue.serverTimestamp()
                         )
                     )
                 }
+                if (startNow) {
+                    Prefs.setSecFold(this@MainActivity, "t", 1) // 開始直後は開始中のみ表示
+                    applySecVisibility()
+                }
                 dialog.dismiss()
-            }
+        }
+        dlg.timerSaveBtn.setOnClickListener { saveTimer(false) }
+        dlg.timerSaveStartBtn.setOnClickListener { saveTimer(true) }
         dialog.show()
     }
 
@@ -1409,7 +1430,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "端末名を保存しました", Toast.LENGTH_SHORT).show()
         }
         fun refreshSound() {
-            dlg.soundBtn.text = if (Prefs.soundEnabled(this)) "🔊 音：ON（同期）" else "🔇 音：OFF（同期）"
+            dlg.soundBtn.text = if (Prefs.soundEnabled(this)) "🔊 音：ON（位置アラームは振動のみ）" else "🔇 音：OFF（振動のみ）"
         }
         refreshSound()
         settingsSoundRefresh = { refreshSound() }
@@ -1427,7 +1448,8 @@ class MainActivity : AppCompatActivity() {
                     if (!next) {
                         try {
                             val snap = Repo.stateDoc(u)?.get()?.await()
-                            val ringing = snap?.getBoolean("ringing") == true
+                            // 位置アラームは元々振動のみなので音OFFでは止めない
+                            val ringing = snap?.getBoolean("ringing") == true && snap.getString("ringKind") != "loc"
                             val test = snap?.get("test") as? Map<*, *>
                             val testUntil = (test?.get("until") as? Number)?.toLong() ?: 0L
                             if (ringing || testUntil > TimeSync.now(this@MainActivity)) {
