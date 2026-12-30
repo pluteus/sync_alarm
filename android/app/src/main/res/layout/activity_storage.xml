@@ -31,7 +31,8 @@
             android:id="@+id/storageBgmBtn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="🎵 BGM再生"
+            android:contentDescription="BGM再生"
+            android:text="▶️"
             android:textSize="12.5sp" />
 
         <Button
@@ -47,7 +48,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:enabled="false"
-            android:text="削除"
+            android:contentDescription="削除"
+            android:text="🗑️"
             android:textSize="12.5sp" />
 
         <Button

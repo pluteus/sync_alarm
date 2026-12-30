@@ -230,7 +230,8 @@ class StorageActivity : AppCompatActivity() {
     }
 
     private fun syncBgmUi() {
-        binding.storageBgmBtn.text = if (isPlaylistPlaying()) "⏹ BGM停止" else "🎵 BGM再生"
+        binding.storageBgmBtn.text = if (isPlaylistPlaying()) "⏹" else "▶️" // BGM停止／BGM再生
+        binding.storageBgmBtn.contentDescription = if (isPlaylistPlaying()) "BGM停止" else "BGM再生"
     }
 
     private fun toggleBgmPlay() {
@@ -457,7 +458,7 @@ class StorageActivity : AppCompatActivity() {
             val dialog = AlertDialog.Builder(this@StorageActivity)
                 .setTitle("アップロード先の端末")
                 .setView(scroll)
-                .setNegativeButton("キャンセル", null)
+                .setNegativeButton("↶", null) // キャンセル
                 .setPositiveButton("アップロード開始", null)
                 .create()
             dialog.setOnShowListener {
@@ -485,7 +486,7 @@ class StorageActivity : AppCompatActivity() {
         if (sel.isEmpty()) return
         AlertDialog.Builder(this)
             .setMessage("選択した" + sel.size + "件をこの端末から削除しますか？")
-            .setPositiveButton("削除") { _, _ ->
+            .setPositiveButton("🗑️") { _, _ -> // 削除
                 var bgmDeleted = false
                 for (it in sel) {
                     try { it.file.delete() } catch (e: Exception) { }
@@ -497,7 +498,7 @@ class StorageActivity : AppCompatActivity() {
                 binding.storageStatus.text = sel.size.toString() + "件削除しました。"
                 render()
             }
-            .setNegativeButton("キャンセル", null)
+            .setNegativeButton("↶", null) // キャンセル
             .show()
     }
 

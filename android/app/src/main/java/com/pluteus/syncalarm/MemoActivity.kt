@@ -96,6 +96,8 @@ class MemoActivity : AppCompatActivity() {
         edit.showSoftInputOnFocus = false // OSキーボードを出さない（入力はキーボード画面から）
         edit.setHorizontallyScrolling(true) // 折り返さず横スクロール（結果列と行をそろえるため）
         edit.setLineSpacing(0f, 1.7f)
+        edit.ruledLines = true // 各行の下端に1px罫線（行番号・結果列と揃える）
+        edit.ruledLineColor = ContextCompat.getColor(this, R.color.line)
         edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, MemoStore.fontSp)
         // 行番号・結果列は本文のスクロールに追随させる（列側のタッチスクロールは無効）
         binding.memoResultsScroll.setOnTouchListener { _, _ -> true }
@@ -116,9 +118,8 @@ class MemoActivity : AppCompatActivity() {
             for (i in 0 until binding.memoGutterCol.childCount) {
                 val tv = binding.memoGutterCol.getChildAt(i) as? TextView ?: continue
                 val on = gTracking && i + 1 in lo..hi
-                tv.setBackgroundColor(
-                    ContextCompat.getColor(this, if (on) R.color.panel2 else android.R.color.transparent)
-                )
+                // ハイライト時も行下端の1px罫線は残す
+                tv.setBackgroundResource(if (on) R.drawable.memo_row_line_hl else R.drawable.memo_row_line)
                 tv.setTextColor(ContextCompat.getColor(this, if (on) R.color.accent else R.color.muted))
             }
         }
@@ -379,19 +380,23 @@ class MemoActivity : AppCompatActivity() {
         var sum = 0.0
         var has = false
         for (i in lines.indices) {
+            // 行番号・結果は本文とフォント縦サイズ・行間を完全に揃え、上端基準で置く
+            // （小さい文字を中央に置くとズーム時にy座標がずれるため）。下端に1px罫線
             val ln = TextView(this).apply {
                 text = (i + 1).toString()
                 height = lh
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                gravity = Gravity.END
+                setBackgroundResource(R.drawable.memo_row_line)
                 setTextColor(ContextCompat.getColor(this@MemoActivity, R.color.muted))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, (MemoStore.fontSp - 4f).coerceAtLeast(10f))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, MemoStore.fontSp)
                 includeFontPadding = false
             }
             gutter.addView(ln)
             val cell = TextView(this).apply {
                 height = lh
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, (MemoStore.fontSp - 1f).coerceAtLeast(11f))
+                gravity = Gravity.END
+                setBackgroundResource(R.drawable.memo_row_line)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, MemoStore.fontSp)
                 includeFontPadding = false
                 maxLines = 1
                 when (val r = res[i]) {
@@ -413,7 +418,7 @@ class MemoActivity : AppCompatActivity() {
         // 行番号列は、最大の行番号が収まる幅に自動で合わせる（手動で広げた幅よりは狭くしない）
         val digits = lines.size.toString().length
         val gPaint = android.graphics.Paint().apply {
-            textSize = (MemoStore.fontSp - 4f).coerceAtLeast(10f) * resources.displayMetrics.scaledDensity
+            textSize = MemoStore.fontSp * resources.displayMetrics.scaledDensity
             typeface = binding.memoEdit.typeface
         }
         val needW = gPaint.measureText("9".repeat(digits)).toInt() + (18 * resources.displayMetrics.density).toInt()
@@ -446,7 +451,7 @@ class MemoActivity : AppCompatActivity() {
     private fun autoFitResultsWidth(res: List<MemoCalc.R>) {
         val density = resources.displayMetrics.density
         val paint = android.graphics.Paint().apply {
-            textSize = (MemoStore.fontSp - 1f).coerceAtLeast(11f) * resources.displayMetrics.scaledDensity
+            textSize = MemoStore.fontSp * resources.displayMetrics.scaledDensity
             typeface = binding.memoEdit.typeface
         }
         var maxW = 0f

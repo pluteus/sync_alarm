@@ -56,8 +56,9 @@ object CloudFiles {
 
     private fun status(text: String) {
         mainHandler.post { onStatus?.invoke(text) }
-        // ログにも残す（進捗％は0%のときだけ）
-        if (!text.contains("中…") || text.contains("0%")) LogStore.add("転送", text)
+        // ログにも残す（進捗％は同じ行を書き換えて最新化、完了・失敗・開始は新しい行）
+        if (text.contains("中…") && Regex("""\d+%$""").containsMatchIn(text)) LogStore.progress(text)
+        else LogStore.add("転送", text)
     }
 
     private fun fs(): FirebaseFirestore = FirebaseFirestore.getInstance()

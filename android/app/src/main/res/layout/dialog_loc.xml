@@ -99,7 +99,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="削除"
+            android:contentDescription="削除"
+            android:text="🗑️"
             android:textColor="@color/danger"
             android:visibility="gone" />
 
@@ -108,13 +109,15 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="キャンセル" />
+            android:contentDescription="キャンセル"
+            android:text="↶" />
 
         <Button
             android:id="@+id/locSaveBtn"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="保存してオン" />
+            android:contentDescription="保存してオン"
+            android:text="💾▶️" />
     </LinearLayout>
 </LinearLayout>

@@ -25,7 +25,7 @@ object UpdateChecker {
      * Drive上のAPKのタイムスタンプがこれ以前なら、そのAPKは現在のソースより
      * 古い（または同じ）ので「最新」と誤認しないための判定に使う。
      */
-    private const val SOURCE_EDIT_MS = 1798543451283L // 2026-12-29 20:24 JST
+    private const val SOURCE_EDIT_MS = 1798631097393L // 2026-12-30 20:44 JST
     private const val TARGET_NAME = "app-debug.apk"
 
     private data class ApkInfo(val id: String, val modifiedText: String, val modifiedMs: Long, val version: String? = null)

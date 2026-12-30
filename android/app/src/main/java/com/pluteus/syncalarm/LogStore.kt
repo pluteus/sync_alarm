@@ -19,6 +19,10 @@ object LogStore {
     private val items = mutableListOf<Entry>()
     private var loaded = false
 
+    /** 内容が変わるたびに増える。ログ画面の自動更新判定用（件数が同じでも進捗％の書き換えを拾う）。 */
+    @Volatile var version: Long = 0
+        private set
+
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
         if (loaded) return
@@ -39,7 +43,29 @@ object LogStore {
     fun add(cat: String, msg: String) {
         items.add(Entry(System.currentTimeMillis(), cat, msg.replace(SEP, " ").replace(NL, " ")))
         while (items.size > MAX) items.removeAt(0)
+        version++
         persist()
+    }
+
+    /**
+     * 転送進捗％は行を増やさず、同じファイル・同じ向きの進捗行をその場で書き換える。
+     * ログ画面を開いたままでも％がそのまま更新される（開き直し不要）。
+     */
+    @Synchronized
+    fun progress(text: String) {
+        val key = text.replace(Regex("""\d+%$"""), "")
+        for (i in items.indices.reversed()) {
+            val e = items[i]
+            if (e.cat == "転送" && Regex("""\d+%$""").containsMatchIn(e.msg) &&
+                e.msg.replace(Regex("""\d+%$"""), "") == key
+            ) {
+                items[i] = Entry(System.currentTimeMillis(), e.cat, text)
+                version++
+                persist()
+                return
+            }
+        }
+        add("転送", text)
     }
 
     @Synchronized
@@ -48,6 +74,7 @@ object LogStore {
     @Synchronized
     fun clear() {
         items.clear()
+        version++
         persist()
     }
 

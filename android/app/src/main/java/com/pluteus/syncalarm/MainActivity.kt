@@ -973,8 +973,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(if (existing != null) "タイマーを編集" else "タイマーを追加")
             .setView(dlg.root)
             .create()
-        // 下端ボタン：🗑️（削除）、キャンセル、💾（保存）、💾▶️（保存してスタート）
-        dlg.timerCancelBtn.text = Lang.s(this, "キャンセル")
+        // 下端ボタン：🗑️（削除）、↶（キャンセル）、💾（保存）、💾▶️（保存してスタート）
         if (existing != null) {
             dlg.timerDeleteBtn.visibility = android.view.View.VISIBLE
             dlg.timerDeleteBtn.setOnClickListener {
@@ -1085,7 +1084,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(if (existing != null) "アラームを編集" else "アラームを追加")
             .setView(dlg.root)
-            .setPositiveButton(if (existing != null) "保存する" else "追加する") { _, _ ->
+            .setPositiveButton(if (existing != null) "💾" else "💾▶️") // 保存する／追加してオン { _, _ ->
                 val time = "%02d:%02d".format(dlg.timePicker.hour, dlg.timePicker.minute)
                 val label = dlg.labelInput.text.toString().trim()
                 val days = dayBoxes.filter { it.first.isChecked }.map { it.second }
@@ -1102,10 +1101,10 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
-            .setNegativeButton("キャンセル", null)
+            .setNegativeButton("↶", null) // キャンセル
             .apply {
                 // 削除は編集画面の中に置く
-                if (existing != null) setNeutralButton("削除") { _, _ ->
+                if (existing != null) setNeutralButton("🗑️") { _, _ ->
                     Repo.alarmsCol(uid)?.document(existing.id)?.delete()
                 }
             }

@@ -16,13 +16,13 @@ class LogActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLogBinding
     private val handler = Handler(Looper.getMainLooper())
-    private var lastCount = -1
+    private var lastVersion = -1L
     private val refresher = object : Runnable {
         override fun run() {
             // ユーザーが範囲選択している間は再描画しない（再描画すると選択が消えてしまうため）
             val selActive = binding.logText.selectionStart >= 0 &&
                 binding.logText.selectionEnd > binding.logText.selectionStart
-            if (!selActive && LogStore.entries().size != lastCount) render()
+            if (!selActive && LogStore.version != lastVersion) render()
             handler.postDelayed(this, 1000)
         }
     }
@@ -54,7 +54,7 @@ class LogActivity : AppCompatActivity() {
 
     private fun render() {
         val entries = LogStore.entries()
-        lastCount = entries.size
+        lastVersion = LogStore.version
         if (entries.isEmpty()) {
             binding.logText.text = "まだ記録はありません。"
             return
