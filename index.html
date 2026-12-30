@@ -121,9 +121,16 @@
   .ovl-head .sub{flex:1}
   .ovl-close{flex:none;width:46px;height:46px;padding:0;border-radius:50%;font-size:19px}
   #memoBody{flex:1;display:flex;min-height:0;margin:0 12px calc(12px + env(safe-area-inset-bottom));gap:8px}
-  #memoText{flex:1;min-width:0;margin:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:18px;line-height:1.7;resize:none;font-family:inherit;white-space:pre;overflow:auto}
-  #memoGutter{width:32px;flex:none;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 7px 14px 0;text-align:right;color:var(--muted);font-family:inherit;touch-action:none;cursor:pointer}
-  #memoResults{width:118px;flex:none;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 10px 14px 6px;text-align:right;font-family:inherit}
+  /* 共有メモ3列（行番号・本文・計算結果）はフォント縦サイズ・行間・上paddingを完全に揃え、
+     各行の下端に1px罫線を引く。罫線は本文と一緒にスクロールする（background-attachment:local）ので
+     ズームしてもスクロールしても3列の行のy座標がずれない。--memo-lh はJSが行間pxを入れる */
+  #memoText,#memoGutter,#memoResults{background-color:var(--panel);
+    background-image:linear-gradient(to bottom,transparent calc(var(--memo-lh,31px) - 1px),var(--line) calc(var(--memo-lh,31px) - 1px));
+    background-size:100% var(--memo-lh,31px);background-position:0 14px;background-repeat:repeat;
+    background-attachment:local;font-family:inherit}
+  #memoText{flex:1;min-width:0;margin:0;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:18px;line-height:31px;resize:none;white-space:pre;overflow:auto}
+  #memoGutter{width:32px;flex:none;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px 7px 14px 0;text-align:right;color:var(--muted);touch-action:none;cursor:pointer}
+  #memoResults{width:118px;flex:none;overflow:hidden;border:1px solid var(--line);border-radius:12px;padding:14px 10px 14px 6px;text-align:right}
   #memoDivider,#memoGutterDiv{width:14px;flex:none;cursor:col-resize;touch-action:none;display:flex;align-items:stretch;justify-content:center}
   .memo-div-bar{width:3px;border-radius:2px;background:var(--line)}
   #memoDivider:active .memo-div-bar,#memoGutterDiv:active .memo-div-bar{background:var(--accent)}
@@ -434,9 +441,9 @@
       <label><input type="checkbox" value="0"><span data-i18n>日</span></label>
     </div>
     <div class="row" style="margin-top:16px">
-      <button class="primary" id="modalSaveBtn">追加する</button>
-      <button id="modalCancelBtn" data-i18n>キャンセル</button>
-      <button id="modalDeleteBtn" style="display:none;color:var(--danger)" data-i18n>削除</button>
+      <button id="modalDeleteBtn" style="display:none;color:var(--danger)" title="削除" aria-label="削除">🗑️</button>
+      <button id="modalCancelBtn" title="キャンセル" aria-label="キャンセル">↶</button>
+      <button class="primary" id="modalSaveBtn" title="保存してオン" aria-label="保存してオン">💾▶️</button>
     </div>
   </div>
 </div>
@@ -465,7 +472,7 @@
     <input id="timerLabel" placeholder="例：カップ麺">
     <div class="row" style="margin-top:16px">
       <button id="timerDeleteBtn" style="display:none;color:var(--danger)" title="削除" aria-label="削除">🗑️</button>
-      <button id="timerCancelBtn" data-i18n>キャンセル</button>
+      <button id="timerCancelBtn" title="キャンセル" aria-label="キャンセル">↶</button>
       <button id="timerSaveBtn" title="保存" aria-label="保存">💾</button>
       <button class="primary" id="timerSaveStartBtn" title="保存してスタート" aria-label="保存してスタート">💾▶️</button>
     </div>
@@ -492,9 +499,9 @@
     <input id="locLabel" placeholder="例：西日暮里駅">
     <p class="sub">保存すると自動でオンになり、端末が範囲内に入ると全端末で鳴ります。鳴った後は自動でオフになります。Web版はアプリを開いている間だけ位置を見張ります。</p>
     <div class="row" style="margin-top:16px">
-      <button id="locDeleteBtn" style="display:none;color:var(--danger)" data-i18n>削除</button>
-      <button id="locCancelBtn" data-i18n>キャンセル</button>
-      <button class="primary" id="locSaveBtn">保存してオン</button>
+      <button id="locDeleteBtn" style="display:none;color:var(--danger)" title="削除" aria-label="削除">🗑️</button>
+      <button id="locCancelBtn" title="キャンセル" aria-label="キャンセル">↶</button>
+      <button class="primary" id="locSaveBtn" title="保存してオン" aria-label="保存してオン">💾▶️</button>
     </div>
   </div>
 </div>
@@ -518,9 +525,9 @@
       <div class="ttl" data-i18n>💾 ストレージ</div>
     </div>
     <div class="headbtns">
-      <button class="iconbtn" id="storageBgmBtn">🎵 BGM再生</button>
+      <button class="iconbtn" id="storageBgmBtn" title="BGM再生" aria-label="BGM再生">▶️</button>
       <button class="iconbtn" id="storageReupBtn" data-i18n disabled>再アップ</button>
-      <button class="iconbtn" id="storageDelBtn" data-i18n disabled>削除</button>
+      <button class="iconbtn" id="storageDelBtn" title="削除" aria-label="削除" disabled>🗑️</button>
     </div>
     <button class="ovl-close" id="storageCloseBtn" aria-label="ストレージを閉じる">✕</button>
   </div>
@@ -546,7 +553,7 @@
       <input type="checkbox" id="reupWifiOnly" checked> Wi-Fi接続時のみアップロード／受信する
     </label>
     <div class="row" style="margin-top:16px">
-      <button id="reupCancelBtn" data-i18n>キャンセル</button>
+      <button id="reupCancelBtn" title="キャンセル" aria-label="キャンセル">↶</button>
       <button class="primary" id="reupStartBtn">アップロード開始</button>
     </div>
   </div>
@@ -805,14 +812,14 @@ function openAlarmModal(alarm){
   if(alarm){
     editingId = alarm.id;
     $("alarmModalTitle").textContent = tx("アラームを編集");
-    $("modalSaveBtn").textContent = tx("保存する");
+    $("modalSaveBtn").textContent = "💾"; $("modalSaveBtn").title = tx("保存する"); $("modalSaveBtn").setAttribute("aria-label", tx("保存する"));
     $("modalTime").value = alarm.time || "07:00";
     $("modalLabel").value = alarm.label || "";
     document.querySelectorAll("#modalDays input").forEach(x=>{ x.checked = (alarm.days||[]).includes(Number(x.value)); });
   } else {
     editingId = null;
     $("alarmModalTitle").textContent = tx("アラームを追加");
-    $("modalSaveBtn").textContent = tx("追加する");
+    $("modalSaveBtn").textContent = "💾▶️"; $("modalSaveBtn").title = tx("追加する"); $("modalSaveBtn").setAttribute("aria-label", tx("追加する"));
     // 追加時のデフォルト時刻は現在時刻
     $("modalTime").value = fmtClock(nowSrv()).slice(0,5);
     $("modalLabel").value = "";
@@ -1046,11 +1053,30 @@ document.addEventListener("gesturechange", (e)=>{ e.preventDefault(); });
 /* ---------- ログ（この端末の転送・読み込み・エラー記録、最新200件） ---------- */
 let ulogEntries = [];
 try{ ulogEntries = JSON.parse(localStorage.getItem(LS.log) || "[]"); }catch(_){ ulogEntries = []; }
+let ulogVersion = 0;
+function ulogSave(){
+  ulogVersion++;
+  try{ localStorage.setItem(LS.log, JSON.stringify(ulogEntries)); }catch(_){}
+  if($("logOverlay").classList.contains("show")) renderLog();
+}
 function ulog(cat, msg){
   ulogEntries.push({ at: Date.now(), cat: cat, msg: String(msg) });
   if(ulogEntries.length > 200) ulogEntries = ulogEntries.slice(-200);
-  try{ localStorage.setItem(LS.log, JSON.stringify(ulogEntries)); }catch(_){}
-  if($("logOverlay").classList.contains("show")) renderLog();
+  ulogSave();
+}
+/* 転送進捗％は行を増やさず、同じファイル・同じ向きの進捗行をその場で書き換える。
+   ログ画面を開いたままでも％がそのまま更新される（開き直し不要） */
+function ulogProgress(text){
+  const key = String(text).replace(/\d+%$/, "");
+  for(let i = ulogEntries.length - 1; i >= 0; i--){
+    const e = ulogEntries[i];
+    if(e.cat === "転送" && /\d+%$/.test(e.msg) && e.msg.replace(/\d+%$/, "") === key){
+      e.msg = String(text); e.at = Date.now();
+      ulogSave();
+      return;
+    }
+  }
+  ulog("転送", text);
 }
 let logRenderedSig = "";
 function renderLog(){
@@ -1060,7 +1086,7 @@ function renderLog(){
   const sel = window.getSelection ? window.getSelection() : null;
   if(sel && !sel.isCollapsed && sel.anchorNode && el.contains(sel.anchorNode)) return;
   // 内容が変わっていないときも再描画しない（1秒ごとの自動更新で選択が消えるのを防ぐ）
-  const sig = ulogEntries.length + ":" + (ulogEntries.length ? ulogEntries[ulogEntries.length - 1].at : 0);
+  const sig = ulogVersion + ":" + ulogEntries.length;
   if(sig === logRenderedSig) return;
   logRenderedSig = sig;
   if(!ulogEntries.length){ el.innerHTML = '<p class="sub">まだ記録はありません。</p>'; return; }
@@ -1114,7 +1140,7 @@ let storageBgmAudio = null, storageBgmPlaying = false;
 function stopStorageBgm(){
   storageBgmPlaying = false;
   if(storageBgmAudio){ storagePlayerHide(storageBgmAudio); try{ storageBgmAudio.pause(); }catch(_){} storageBgmAudio = null; }
-  const b = $("storageBgmBtn"); if(b) b.textContent = "🎵 BGM再生";
+  const b = $("storageBgmBtn"); if(b){ b.textContent = "▶️"; b.title = "BGM再生"; b.setAttribute("aria-label", "BGM再生"); }
 }
 
 /* ストレージ画面下端の再生バー（一時停止アイコン＋再生位置スライダー） */
@@ -1161,7 +1187,7 @@ async function storageBgmToggle(){
   if(!list.length){ status.textContent = "再生できるBGMがありません"; return; }
   stopStoragePreview();
   storageBgmPlaying = true;
-  $("storageBgmBtn").textContent = "⏹ BGM停止";
+  $("storageBgmBtn").textContent = "⏹"; $("storageBgmBtn").title = "BGM停止"; $("storageBgmBtn").setAttribute("aria-label", "BGM停止");
   status.textContent = "BGMをランダム再生中（" + list.length + "曲）… もう一度押すと停止します";
   const playNext = async ()=>{
     if(!storageBgmPlaying) return;
@@ -1384,13 +1410,13 @@ $("storageCloseBtn").addEventListener("click", ()=>{ $("storageOverlay").classLi
 $("storageBgmBtn").addEventListener("click", ()=>{ storageBgmToggle(); });
 $("logBtn").addEventListener("click", ()=>{ $("logOverlay").classList.add("show"); renderLog(); });
 $("logCloseBtn").addEventListener("click", ()=> $("logOverlay").classList.remove("show"));
-$("logClearBtn").addEventListener("click", ()=>{ ulogEntries = []; try{ localStorage.removeItem(LS.log); }catch(_){} renderLog(); });
+$("logClearBtn").addEventListener("click", ()=>{ ulogEntries = []; ulogVersion++; try{ localStorage.removeItem(LS.log); }catch(_){} renderLog(); });
 // ログ画面を開いている間は1秒ごとに最新化する（別タブで増えた分も取り込む）
 setInterval(()=>{
   if(!$("logOverlay").classList.contains("show")) return;
   try{
     const s = JSON.parse(localStorage.getItem(LS.log) || "[]");
-    if(s.length !== ulogEntries.length) ulogEntries = s;
+    if(JSON.stringify(s) !== JSON.stringify(ulogEntries)){ ulogEntries = s; ulogVersion++; }
   }catch(_){}
   renderLog();
 }, 1000);
@@ -1769,6 +1795,7 @@ function memoRenderCalc(){
   const ta = $("memoText");
   const lh = Math.round(memoFontPx * 1.7);
   ta.style.lineHeight = lh + "px";
+  $("memoBody").style.setProperty("--memo-lh", lh + "px"); // 3列共通の1px罫線の間隔
   const lines = memoStr.split("\n");
   const res = memoEvaluate(lines);
   const gut = $("memoGutter"), rel = $("memoResults");
@@ -1776,11 +1803,11 @@ function memoRenderCalc(){
   let sum = 0, has = false;
   lines.forEach((_, i)=>{
     const ln = document.createElement("div"); ln.className = "memo-lnum";
-    ln.style.height = lh + "px"; ln.style.lineHeight = lh + "px"; ln.style.fontSize = Math.max(10, memoFontPx - 4) + "px";
+    ln.style.height = lh + "px"; ln.style.lineHeight = lh + "px"; ln.style.fontSize = memoFontPx + "px";
     ln.textContent = i + 1;
     gut.appendChild(ln);
     const cell = document.createElement("div");
-    cell.style.height = lh + "px"; cell.style.lineHeight = lh + "px"; cell.style.fontSize = Math.max(11, memoFontPx - 1) + "px";
+    cell.style.height = lh + "px"; cell.style.lineHeight = lh + "px"; cell.style.fontSize = memoFontPx + "px";
     const r = res[i];
     if(r.type === "number"){ cell.className = "memo-num-cell"; cell.textContent = memoFmtN(r.value); sum += r.value; has = true; }
     else if(r.type === "error"){ cell.className = "memo-err-cell"; cell.textContent = "ERR"; }
@@ -1789,7 +1816,7 @@ function memoRenderCalc(){
   // 行番号列は、最大の行番号が収まる幅に自動で合わせる（手動で広げた幅よりは狭くしない）
   const digits = String(lines.length).length;
   const gtx = memoRenderCalc.gtx || (memoRenderCalc.gtx = document.createElement("canvas").getContext("2d"));
-  gtx.font = Math.max(10, memoFontPx - 4) + "px " + (getComputedStyle($("memoText")).fontFamily || "sans-serif");
+  gtx.font = memoFontPx + "px " + (getComputedStyle($("memoText")).fontFamily || "sans-serif");
   const needW = Math.ceil(gtx.measureText("9".repeat(digits)).width) + 18;
   const manW = parseInt(localStorage.getItem(LS.gutW) || "0", 10) || 0;
   $("memoGutter").style.width = Math.max(30, needW, manW) + "px";
@@ -1802,7 +1829,7 @@ function memoApplyResW(){ $("memoResults").style.width = memoResW + "px"; }
 function memoAutoFitResults(res){
   const ctx = memoAutoFitResults.ctx || (memoAutoFitResults.ctx = document.createElement("canvas").getContext("2d"));
   const ta = $("memoText");
-  ctx.font = Math.max(11, memoFontPx - 1) + "px " + (getComputedStyle(ta).fontFamily || "sans-serif");
+  ctx.font = memoFontPx + "px " + (getComputedStyle(ta).fontFamily || "sans-serif");
   let maxW = 0;
   for(const r of res){
     if(r.type === "number"){
@@ -2479,8 +2506,8 @@ function p2pFileKey(kind, bare){ return kind + "_" + String(bare).replace(/\//g,
 function p2pSetStatus(kind, text){
   const el = $(kind === "vrm" ? "p2pVrmStatus" : "p2pBgmStatus");
   if(el) el.textContent = text || "";
-  // 進捗％は0%のときだけ記録し、完了・失敗・開始はすべてログに残す
-  if(text && (!/中…/.test(text) || /0%/.test(text))) ulog("転送", text);
+  // 進捗％は同じ行を書き換えて最新化し、完了・失敗・開始は新しい行としてログに残す
+  if(text){ if(/中….*\d+%$/.test(text)) ulogProgress(text); else ulog("転送", text); }
 }
 const CHUNK_SIZE = 600000; // 600KBずつ（Base64化しても1ドキュメントの上限1MiBに収まる）
 function b64encode(buf){
@@ -4668,7 +4695,7 @@ $("holoCloseBtn").addEventListener("click", async ()=>{
   holoExit(); // この端末は即終了（他端末は状態を見て終了する）
 });
 
-const APP_VERSION = "v73";
+const APP_VERSION = "v74";
 $("appVersionLabel").textContent = APP_VERSION;
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 $("updCheckBtn").addEventListener("click", async ()=>{
