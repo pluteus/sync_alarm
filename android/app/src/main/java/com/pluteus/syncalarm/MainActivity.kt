@@ -1084,7 +1084,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(if (existing != null) "アラームを編集" else "アラームを追加")
             .setView(dlg.root)
-            .setPositiveButton(if (existing != null) "💾" else "💾▶️") // 保存する／追加してオン { _, _ ->
+            .setPositiveButton(if (existing != null) "💾" else "💾▶️") { _, _ -> // 保存する／追加してオン
                 val time = "%02d:%02d".format(dlg.timePicker.hour, dlg.timePicker.minute)
                 val label = dlg.labelInput.text.toString().trim()
                 val days = dayBoxes.filter { it.first.isChecked }.map { it.second }
